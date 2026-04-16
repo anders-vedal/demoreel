@@ -11,6 +11,7 @@ import { createDemo } from "./scaffold.js";
 import { initProject } from "./init.js";
 import { buildTimings } from "./e2e/build-timings.js";
 import { checkNarrations, updateHashes } from "./e2e/check-narrations.js";
+import { processRecordings } from "./e2e/process.js";
 import type { Resolution } from "./types.js";
 
 const pkg = { version: "1.0.0" };
@@ -66,10 +67,10 @@ program
 
     console.log(
       "\nNext steps:\n" +
-      "  1. Add your ELEVENLABS_API_KEY to .env\n" +
-      "  2. Edit demos/scripts/example.demo.md\n" +
-      "  3. Run: npx demoreel validate example\n" +
-      "  4. Run: npx demoreel record example\n",
+      "  1. Edit demos/scripts/example.demo.md\n" +
+      "  2. Run: npx demoreel validate example\n" +
+      "  3. Run: npx demoreel record example\n" +
+      "     (Add ELEVENLABS_API_KEY to .env for AI narration, or use --no-narration for silent video)\n",
     );
   });
 
@@ -127,8 +128,9 @@ program
 program
   .command("validate <script>")
   .description("Dry-run all actions — reports pass/fail per segment")
-  .action(async (scriptName: string) => {
-    const config = loadConfig();
+  .option("--base-url <url>", "Override base URL for the target app")
+  .action(async (scriptName: string, opts: { baseUrl?: string }) => {
+    const config = loadConfig({ baseUrl: opts.baseUrl });
     const scriptPath = resolveScriptPath(scriptName, config);
     const script = parseMarkdown(scriptPath);
     const result = await validate(script, config);
@@ -142,9 +144,10 @@ program
   .command("narrate <script>")
   .description("Generate audio only from blockquotes")
   .option("--voice <id>", "Override ElevenLabs voice")
+  .option("--base-url <url>", "Override base URL for the target app")
   .option("--no-cache", "Force regenerate all audio")
-  .action(async (scriptName: string, opts: { voice?: string; cache: boolean }) => {
-    const config = loadConfig({ voiceId: opts.voice });
+  .action(async (scriptName: string, opts: { voice?: string; baseUrl?: string; cache: boolean }) => {
+    const config = loadConfig({ voiceId: opts.voice, baseUrl: opts.baseUrl });
     const scriptPath = resolveScriptPath(scriptName, config);
     const script = parseMarkdown(scriptPath);
     console.log(`\nNarrating: ${script.meta.name}\n`);
@@ -159,30 +162,56 @@ program
   .description("Full pipeline: validate -> narrate -> record -> merge")
   .option("--resolution <res>", "1080p or 4k", "1080p")
   .option("--voice <id>", "Override ElevenLabs voice")
+  .option("--base-url <url>", "Override base URL for the target app")
   .option("--output <path>", "Output file path")
   .option("--no-cache", "Force regenerate audio")
+  .option("--no-narration", "Skip TTS narration — produce silent video")
+  .option("--no-subtitles", "Skip subtitle burn-in")
   .option("--browser-visible", "Show browser for debugging")
   .option("--skip-validate", "Skip validation step")
+  .option("--json", "Output result as JSON to stdout (progress goes to stderr)")
   .action(
     async (
       scriptName: string,
       opts: {
         resolution: string;
         voice?: string;
+        baseUrl?: string;
         output?: string;
         cache: boolean;
+        narration: boolean;
+        subtitles: boolean;
         browserVisible?: boolean;
         skipValidate?: boolean;
+        json?: boolean;
       },
     ) => {
-      await runPipeline(scriptName, {
+      if (opts.json) {
+        const util = await import("node:util");
+        console.log = (...args: unknown[]) => {
+          process.stderr.write(util.format(...args) + "\n");
+        };
+      }
+
+      const result = await runPipeline(scriptName, {
         resolution: opts.resolution as Resolution,
         voiceId: opts.voice,
+        baseUrl: opts.baseUrl,
         outputPath: opts.output,
         noCache: !opts.cache,
+        narration: opts.narration === false ? false : undefined,
+        subtitles: opts.subtitles === false ? false : undefined,
         browserVisible: opts.browserVisible,
         skipValidate: opts.skipValidate,
       });
+
+      if (opts.json) {
+        process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+      }
+
+      if (!result.success) {
+        process.exit(1);
+      }
     },
   );
 
@@ -306,5 +335,61 @@ narrationCmd
       }
     }
   });
+
+narrationCmd
+  .command("process")
+  .description("Post-process E2E recordings with TTS audio, subtitles, and chapters")
+  .option("--dir <path>", "Narrations directory", "narrations")
+  .option("--output <path>", "Output directory")
+  .option("--no-cache", "Force regenerate TTS audio")
+  .option("--spec <name>", "Process only recordings for this spec")
+  .action(
+    async (opts: { dir: string; output?: string; cache: boolean; spec?: string }) => {
+      const narrationsDir = path.resolve(process.cwd(), opts.dir);
+      if (!fs.existsSync(narrationsDir)) {
+        console.error(`Narrations directory not found: ${narrationsDir}`);
+        console.error("Run: demoreel init --e2e");
+        process.exit(1);
+      }
+
+      console.log("\nPost-processing E2E recordings...\n");
+
+      const result = await processRecordings({
+        narrationsDir,
+        outputDir: opts.output ? path.resolve(process.cwd(), opts.output) : undefined,
+        noCache: !opts.cache,
+        spec: opts.spec,
+      });
+
+      if (result.processed.length > 0) {
+        console.log(`\nProcessed ${result.processed.length} recording(s):`);
+        for (const r of result.processed) {
+          console.log(`  ${r.testTitle} → ${r.outputVideoPath}`);
+        }
+      }
+
+      if (result.skipped.length > 0) {
+        console.log(`\nSkipped ${result.skipped.length}:`);
+        for (const s of result.skipped) {
+          console.log(`  ${s}`);
+        }
+      }
+
+      if (result.errors.length > 0) {
+        console.log(`\nErrors (${result.errors.length}):`);
+        for (const e of result.errors) {
+          console.log(`  ${e.testTitle}: ${e.error}`);
+        }
+        process.exit(1);
+      }
+
+      if (result.processed.length === 0) {
+        console.log("No recordings processed. Make sure you ran tests with DEMO_RECORD=1.");
+        process.exit(1);
+      }
+
+      console.log();
+    },
+  );
 
 program.parse();

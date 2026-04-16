@@ -14,9 +14,10 @@ User's request: $ARGUMENTS
 
 The E2E narration system works alongside existing Playwright tests:
 1. `.narration.md` files contain voiceover text for each test
-2. `pace()` calls in tests pause for the narration duration during recording
+2. `markVideoStart()` records the video start time; `pace()` pauses for narration and records timing markers
 3. `DEMO_RECORD=1` enables recording mode (video on, increased timeouts)
-4. The result is test videos with professional narration overlay
+4. `flushMarkers()` writes `.markers.json` with timing data at test suite end
+5. `demoreel narration process` post-processes recordings: generates TTS audio, burns subtitles, adds chapters → polished MP4
 
 ## Your Process
 
@@ -69,10 +70,18 @@ Put this in the frontmatter's `specHash` field. This enables staleness detection
 
 ### 5. Suggest pace() Integration
 
-Show the developer exactly where to add `pace()` calls in the spec. The call should go after primary assertions, when the screen is in a clean visible state:
+Show the developer exactly where to add `markVideoStart()`, `pace()`, and `flushMarkers()` calls. `pace()` should go after primary assertions, when the screen is in a clean visible state:
 
 ```typescript
-import { pace } from 'demoreel/playwright';
+import { pace, markVideoStart, flushMarkers } from 'demoreel/playwright';
+
+test.beforeEach(async ({ page }, testInfo) => {
+  await markVideoStart(page, testInfo.titlePath[0], testInfo.title);
+});
+
+test.afterAll(() => {
+  flushMarkers();
+});
 
 test('dashboard loads with metrics', async ({ page }) => {
   await page.goto('/dashboard');
@@ -107,5 +116,5 @@ Show the user:
 - The narration file path
 - Number of sections created
 - Estimated total narration duration
-- Where to add `pace()` calls (with line numbers)
-- Next steps: `demoreel narration build` then `DEMO_RECORD=1 npx playwright test --headed`
+- Where to add `markVideoStart()`, `pace()`, and `flushMarkers()` calls (with line numbers)
+- Next steps: `demoreel narration build` → `DEMO_RECORD=1 npx playwright test` → `demoreel narration process`

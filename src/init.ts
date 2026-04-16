@@ -212,7 +212,7 @@ data_mode: mock
       // Create .gitignore for timings
       fs.writeFileSync(
         path.join(narrationsDir, ".gitignore"),
-        ".timings.json\n",
+        ".timings.json\n.markers.json\n",
       );
       created.push("narrations/.gitignore");
       e2eSetup = true;

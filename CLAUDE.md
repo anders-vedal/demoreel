@@ -10,11 +10,11 @@ Published as `demoreel` on npm. MIT license. Repo: `anders-vedal/demoreel`.
 ```
 demoreel/
 ├── src/
-│   ├── cli.ts              # Commander CLI — 11 commands (init, create, validate, narrate, record, list, clean, narration build/check)
-│   ├── config.ts           # Config loading: demoreel.config.ts > .env > defaults. Walks up from cwd() to find project root.
+│   ├── cli.ts              # Commander CLI — 12 commands (init, create, validate, narrate, record, list, clean, narration build/check/process). --base-url flag on validate/narrate/record.
+│   ├── config.ts           # Config loading: CLI flags > demoreel.config.ts > .env > defaults. Walks up from cwd() to find project root.
 │   ├── init.ts             # `demoreel init` — scaffolds dirs, config, gitignore, Claude skills in consuming projects
 │   ├── scaffold.ts         # `demoreel create` — generates .demo.md + .hooks.ts templates
-│   ├── types.ts            # All TypeScript interfaces (Script, Segment, ActionStep, DemoConfig, etc.)
+│   ├── types.ts            # All TypeScript interfaces (Script, Segment, ActionStep, DemoConfig, PipelineResult, etc.)
 │   ├── index.ts            # Public API re-exports for programmatic use
 │   │
 │   ├── parser/
@@ -22,9 +22,10 @@ demoreel/
 │   │   └── actions.ts      # parseAction() — regex DSL for 11 action types (navigate, click, hover, highlight, type, scroll, wait_selector, wait_load, pause, screenshot, run_hook)
 │   │
 │   ├── pipeline/           # The 4-step video production pipeline
-│   │   ├── pipeline.ts     # runPipeline() — orchestrates validate → narrate → record → merge
+│   │   ├── pipeline.ts     # runPipeline() — orchestrates validate → narrate → record → merge, writes .result.json
+│   │   ├── tts.ts          # Shared TTS core: generateTtsSegments() with content-addressed cache (used by both demo + E2E tracks)
 │   │   ├── validate.ts     # Step 1: headless Playwright dry-run, reports pass/fail per segment
-│   │   ├── narrate.ts      # Step 2: ElevenLabs TTS with SHA-256 content-addressed cache
+│   │   ├── narrate.ts      # Step 2: thin wrapper over tts.ts — maps Script segments → TTS inputs
 │   │   ├── record.ts       # Step 3: two-phase Playwright recording (setup context → storageState → recording context)
 │   │   ├── merge.ts        # Step 4: ffmpeg filter_complex assembly (video + audio + subtitles + chapters)
 │   │   ├── subtitles.ts    # ASS subtitle generation — section title overlays + narration text
@@ -35,8 +36,11 @@ demoreel/
 │   │   └── actions.ts      # executeAction() dispatcher + highlight/scrollTo/typeNaturally helpers
 │   │
 │   └── e2e/                # "demoreel/playwright" subpath export — E2E test narration integration
-│       ├── index.ts        # Re-exports: pace(), buildTimings(), checkNarrations(), demoreelRecordConfig()
-│       ├── pace.ts         # pace(page, label) — pauses tests during DEMO_RECORD=1 for narration duration
+│       ├── index.ts        # Re-exports for test-time helpers + marker collection + narration parsing
+│       ├── pace.ts         # pace(page, label) — pauses tests during DEMO_RECORD=1, records timing markers
+│       ├── markers.ts      # Marker collection: markVideoStart(), addMarker(), flushMarkers() — bridges test execution to post-processing
+│       ├── parse-narration.ts  # Full-text parser for .narration.md files (narration text extraction, not just word counts)
+│       ├── process.ts      # Post-processing orchestrator: markers + TTS + merge → polished MP4 from E2E recordings
 │       ├── build-timings.ts  # Parses .narration.md files → .timings.json (word count → duration estimate)
 │       ├── check-narrations.ts  # specHash staleness detection — flags narrations when specs change
 │       └── record-config.ts     # Playwright config modifier for recording mode (timeout, workers, video)
@@ -81,25 +85,32 @@ npm pack --dry-run       # Preview what npm publish would include
   ├─ Step 1: validate()   Headless Playwright, runs all actions, reports pass/fail
   │                        No API calls, no video. Catches broken selectors early.
   │
-  ├─ Step 2: narrate()    For each content segment's narration text:
+  ├─ Step 2: narrate()    Skipped when config.narration=false (auto if no API key).
+  │                        For each content segment's narration text:
   │                          hash = sha256(text + voiceId + modelId)
   │                          if cache hit → skip (zero API calls)
   │                          else → ElevenLabs textToSpeech.convert() → .mp3
-  │                        Returns AudioSegment[] with durations.
+  │                        Returns AudioSegment[] with durations (empty [] when skipped).
   │
   ├─ Step 3: record()     Two-phase Playwright session:
   │                          Phase 1 (setup, no video): runs setup segments, captures storageState
   │                          Phase 2 (content, video ON): restores state, re-applies hooks,
   │                            records with timing padded to audio duration + 1.3s per segment
+  │                        Without audio: fallback timing of max(actions*2s, 3s) per segment.
   │                        Returns RecordingResult with video path + per-segment timestamps.
   │
   └─ Step 4: merge()      ffmpeg filter_complex:
-                             1. Generate ASS subtitles (section titles + narration text)
+                             1. Generate ASS subtitles (skipped when config.subtitles=false)
                              2. Generate FFMETADATA1 chapters
-                             3. Burn subtitles into video stream
-                             4. Adelay each audio track to its timestamp, amix all
+                             3. Burn subtitles into video stream (if enabled)
+                             4. Adelay each audio track to its timestamp, amix all (if audio exists)
                              5. Embed chapter metadata into MP4 container
                            Output: polished .mp4 + YouTube .chapters.txt
+
+runPipeline() returns a PipelineResult (not MergeResult) and writes a .result.json alongside the
+output MP4. The result captures success/failure, per-step status and timing, error details (including
+which step failed and why), output paths, and audio stats. Written on both success and failure so
+CI/automation can always read a structured outcome. The CLI exits with code 1 on failure.
 ```
 
 ### Two-Context Recording Pattern
@@ -128,16 +139,19 @@ Content-addressed by `sha256(narrationText + voiceId + modelId)`:
 
 Two subpath exports in package.json:
 
-- `"."` (main) — full API: `parseMarkdown`, `runPipeline`, `validate`, `narrate`, `record`, `merge`, `defineConfig`, types
-- `"./playwright"` — lightweight E2E integration: `pace()`, `buildTimings()`, `checkNarrations()`, `demoreelRecordConfig()`
+- `"."` (main) — full API: `parseMarkdown`, `runPipeline`, `validate`, `narrate`, `generateTtsSegments`, `record`, `merge`, `processRecordings`, `defineConfig`, types
+- `"./playwright"` — lightweight E2E test-time helpers: `pace()`, `markVideoStart()`, `flushMarkers()`, `buildTimings()`, `checkNarrations()`, `demoreelRecordConfig()`, `parseNarrationFile()`
 
 The `./playwright` export has `@playwright/test` as an optional peer dependency. Projects
-importing from `demoreel/playwright` already have Playwright installed.
+importing from `demoreel/playwright` already have Playwright installed. Heavy deps (ffmpeg,
+elevenlabs) are only pulled in by `processRecordings` from the main `"."` export — the
+`./playwright` subpath stays lightweight for test-time imports.
 
 ## Key Design Decisions
 
 - **Markdown as single source of truth**: Everything (narration, actions, chapter structure) lives in one `.demo.md` file. Nothing goes out of sync.
 - **ElevenLabs only**: No TTS provider abstraction. Simpler code, best quality. Can add providers later without breaking the API.
+- **Narration is optional**: No API key → narration auto-disables, producing silent videos. `--no-narration` and `--no-subtitles` flags give explicit control. Recording falls back to action-count-based timing when no audio is available.
 - **Playwright as a library, not a test runner**: Demoreel uses Playwright for browser automation but never touches `playwright.config.ts` or test suites. No conflict with existing E2E setups.
 - **Config file + .env**: Structural config (paths, URLs) in typed `demoreel.config.ts`. Secrets (API keys) in `.env`. Both are optional — env vars alone work fine.
 - **Skills ship with the package**: Claude Code skills in `skills/` are installed by `demoreel init` into `.claude/commands/`. They're generic — no project-specific references.
@@ -145,14 +159,17 @@ importing from `demoreel/playwright` already have Playwright installed.
 ## Testing
 
 Testing requires:
-- An ElevenLabs API key (for narrate step)
 - ffmpeg installed (for merge step)
 - A running web app (for validate/record steps)
+- An ElevenLabs API key (only for narrate step — use `--no-narration` to skip)
 
 To test the pipeline end-to-end:
 ```bash
 # Start your dev server, then:
 npm run dev -- record example --browser-visible
+
+# Without narration (no API key needed):
+npm run dev -- record example --no-narration --browser-visible
 ```
 
 To test just parsing/config (no external deps):

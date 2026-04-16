@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
+import { addMarker } from "./markers.js";
 
 /** Default pause when no timing is found for a label */
 const DEFAULT_PACE_MS = 3000;
@@ -78,5 +79,7 @@ export async function pace(
     }
   }
 
+  const startMs = Date.now();
   await page.waitForTimeout(ms);
+  addMarker(label, startMs, ms);
 }

@@ -40,10 +40,13 @@ export async function merge(
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 
-  // Generate subtitle file
-  const subsPath = path.join(config.paths.cache, `${script.meta.name}.ass`);
-  generateSubtitles(script, audioSegments, segmentTimings, recordingStartMs, subsPath);
-  const subsFilterPath = subsPath.replace(/\\/g, "/").replace(/:/g, "\\:");
+  // Generate subtitle file (only when subtitles are enabled)
+  let subsFilterPath: string | undefined;
+  if (config.subtitles) {
+    const subsPath = path.join(config.paths.cache, `${script.meta.name}.ass`);
+    generateSubtitles(script, audioSegments, segmentTimings, recordingStartMs, subsPath);
+    subsFilterPath = subsPath.replace(/\\/g, "/").replace(/:/g, "\\:");
+  }
 
   // Generate chapter metadata
   const chapters = buildChapters(script, segmentTimings, recordingStartMs);
@@ -54,11 +57,15 @@ export async function merge(
   const ytPath = outputPath.replace(/\.mp4$/i, ".chapters.txt");
   generateYouTubeChapters(chapters, script.meta.description, ytPath);
 
+  // Video-only path: no audio to mix in
   if (audioSegments.length === 0) {
     return new Promise((resolve, reject) => {
-      ffmpeg(videoPath)
-        .input(metadataPath).inputOptions(["-f", "ffmetadata"])
-        .videoFilters(`ass='${subsFilterPath}'`)
+      const cmd = ffmpeg(videoPath)
+        .input(metadataPath).inputOptions(["-f", "ffmetadata"]);
+      if (subsFilterPath) {
+        cmd.videoFilters(`ass='${subsFilterPath}'`);
+      }
+      cmd
         .outputOptions([
           "-map_metadata", "1",
           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y",
@@ -85,9 +92,12 @@ export async function merge(
 
   if (aligned.length === 0) {
     return new Promise((resolve, reject) => {
-      ffmpeg(videoPath)
-        .input(metadataPath).inputOptions(["-f", "ffmetadata"])
-        .videoFilters(`ass='${subsFilterPath}'`)
+      const cmd = ffmpeg(videoPath)
+        .input(metadataPath).inputOptions(["-f", "ffmetadata"]);
+      if (subsFilterPath) {
+        cmd.videoFilters(`ass='${subsFilterPath}'`);
+      }
+      cmd
         .outputOptions([
           "-map_metadata", "1",
           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y",
@@ -100,7 +110,9 @@ export async function merge(
   }
 
   const filterParts: string[] = [];
-  filterParts.push(`[0:v]ass='${subsFilterPath}'[vsub]`);
+  if (subsFilterPath) {
+    filterParts.push(`[0:v]ass='${subsFilterPath}'[vsub]`);
+  }
 
   const metadataInputIndex = aligned.length + 1;
 
@@ -110,6 +122,8 @@ export async function merge(
   }
   const mixLabels = aligned.map((_, i) => `[a${i}]`).join("");
   filterParts.push(`${mixLabels}amix=inputs=${aligned.length}:normalize=0[aout]`);
+
+  const videoMapLabel = subsFilterPath ? "[vsub]" : "0:v";
 
   return new Promise((resolve, reject) => {
     const cmd = ffmpeg().input(videoPath);
@@ -121,7 +135,7 @@ export async function merge(
     cmd
       .complexFilter(filterParts.join("; "))
       .outputOptions([
-        "-map", "[vsub]",
+        "-map", videoMapLabel,
         "-map", "[aout]",
         "-map_metadata", String(metadataInputIndex),
         "-c:v", "libx264",
