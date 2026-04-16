@@ -231,12 +231,112 @@ npx demoscript narration build
 DEMO_RECORD=1 npx playwright test --headed
 ```
 
+## How the Pipeline Works
+
+```
+.demo.md file
+  │
+  ├─ Step 1: validate     Headless browser dry-run. Catches broken selectors.
+  │                        Zero API calls. Zero cost.
+  │
+  ├─ Step 2: narrate      ElevenLabs TTS for each segment's narration text.
+  │                        Content-addressed cache — only changed text regenerates.
+  │
+  ├─ Step 3: record       Two-phase Playwright session:
+  │                          Phase 1 (setup): login, mock data, capture state
+  │                          Phase 2 (content): restore state, record video
+  │                        Timing padded to match audio duration per segment.
+  │
+  └─ Step 4: merge        ffmpeg assembly:
+                             • Burn ASS subtitles (section titles + narration)
+                             • Timestamp-align each audio track
+                             • Embed chapter metadata in MP4
+                             • Generate YouTube chapter description
+```
+
+Output: `demos/output/<name>.mp4` + `<name>.chapters.txt`
+
+## Voice Configuration
+
+Default voice: Rachel (`21m00Tcm4TlvDq8ikWAM`), model: `eleven_multilingual_v2`.
+
+```bash
+# Override per-recording
+demoscript record my-demo --voice <elevenlabs-voice-id>
+
+# Change default in .env or config
+ELEVENLABS_VOICE_ID=<your-preferred-voice>
+```
+
+Available ElevenLabs voices: [elevenlabs.io/voice-library](https://elevenlabs.io/voice-library)
+
+## Selectors
+
+Demo scripts reference UI elements via Playwright selectors. Priority order:
+
+1. `[data-testid="specific-name"]` — most stable, preferred
+2. `[role="button"][aria-label="Save"]` — accessible, semantic
+3. `text=Visible Text` — Playwright text selector, readable
+4. `.specific-class-name` — least stable, last resort
+
+The `/create-demo` Claude skill searches your actual codebase for real selectors
+rather than inventing them.
+
 ## Claude Code Integration
 
-Demoscript ships with Claude Code skills that `demoscript init` installs into `.claude/commands/`:
+Demoscript ships with [Claude Code](https://claude.ai/claude-code) skills that `demoscript init` installs into `.claude/commands/`:
 
-- `/create-demo` — Interactive demo script authoring. Claude researches your actual codebase for real selectors, writes the script and hooks.
-- `/create-narration` — Generate narration for existing E2E specs. Claude reads your tests and writes matching narration files.
+- **`/create-demo`** — Interactive demo script authoring. Claude researches your actual codebase for real `data-testid` selectors, writes the `.demo.md` script and `.hooks.ts` file, then validates.
+- **`/create-narration`** — Generate narration for existing E2E specs. Claude reads your Playwright tests and writes matching `.narration.md` files with correct `## heading` mappings.
+
+These skills work in any project — they're generic and use the project's own codebase for context.
+
+## `demoscript init` Reference
+
+Running `npx demoscript init` in your project:
+
+| What it does | Condition |
+|---|---|
+| Creates `demos/scripts/`, `demos/.cache/`, `demos/output/` | Always |
+| Creates `demoscript.config.ts` | If not present |
+| Adds `ELEVENLABS_API_KEY=` to `.env` | If `.env` exists and key not present |
+| Adds cache/output to `.gitignore` | If `.gitignore` exists |
+| Creates `demos/scripts/example.demo.md` | If not present |
+| Installs `/create-demo` + `/create-narration` skills | If `.claude/` directory exists |
+| Creates `narrations/` directory | If Playwright detected (or `--e2e` flag) |
+
+Flags:
+- `--yes` / `-y` — accept all defaults, no prompts
+- `--skip-e2e` — skip E2E narration setup even if Playwright detected
+- `--e2e` — force E2E narration setup even without Playwright
+
+## Programmatic API
+
+Demoscript can also be used as a library:
+
+```typescript
+import { parseMarkdown, runPipeline, loadConfig, defineConfig } from "demoscript";
+import { pace, buildTimings } from "demoscript/playwright";
+
+// Parse a script
+const script = parseMarkdown("demos/scripts/my-demo.demo.md");
+console.log(script.segments.length, "segments");
+
+// Run the full pipeline
+const config = loadConfig();
+const result = await runPipeline("my-demo", { resolution: "1080p" });
+console.log("Output:", result.outputPath);
+```
+
+## Contributing
+
+1. Fork and clone
+2. `npm install`
+3. Make changes in `src/`
+4. `npm run typecheck` — must pass with zero errors
+5. `npm run build` — must succeed
+6. Test with `npm run dev -- <command>`
+7. Open a PR against `main`
 
 ## License
 
