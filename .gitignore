@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+# Demo output (consumers should gitignore these too)
+demos/.cache/
+demos/output/
+
+# Environment
+.env
+.env.local
