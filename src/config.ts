@@ -80,6 +80,9 @@ async function loadUserConfig(projectRoot: string): Promise<DemoreelUserConfig> 
 export function loadConfig(overrides?: {
   resolution?: Resolution;
   voiceId?: string;
+  baseUrl?: string;
+  narration?: boolean;
+  subtitles?: boolean;
 }): DemoConfig {
   const projectRoot = findProjectRoot();
 
@@ -102,16 +105,22 @@ export function loadConfig(overrides?: {
   const cacheDir = process.env.DEMOREEL_CACHE_DIR ?? "demos/.cache";
   const outputDir = process.env.DEMOREEL_OUTPUT_DIR ?? "demos/output";
 
+  const apiKey = process.env.ELEVENLABS_API_KEY ?? "";
+  const narration = overrides?.narration ?? !!apiKey;
+  const subtitles = overrides?.subtitles ?? true;
+
   return {
     elevenLabs: {
-      apiKey: overrides?.voiceId ? "" : process.env.ELEVENLABS_API_KEY ?? "",
+      apiKey,
       voiceId: overrides?.voiceId ?? process.env.ELEVENLABS_VOICE_ID ?? "21m00Tcm4TlvDq8ikWAM",
       modelId: process.env.ELEVENLABS_MODEL_ID ?? "eleven_multilingual_v2",
     },
+    narration,
+    subtitles,
     resolution: RESOLUTION_PRESETS[resolution] ?? RESOLUTION_PRESETS["1080p"],
     ffmpegPath: process.env.FFMPEG_PATH ?? "ffmpeg",
     dataMode: (process.env.DATA_MODE as "mock" | "live") ?? "mock",
-    baseUrl: process.env.BASE_URL ?? "http://localhost:3000",
+    baseUrl: overrides?.baseUrl ?? process.env.BASE_URL ?? "http://localhost:3000",
     appUrls,
     paths: {
       root: projectRoot,
@@ -131,6 +140,9 @@ export function loadConfig(overrides?: {
 export async function loadConfigAsync(overrides?: {
   resolution?: Resolution;
   voiceId?: string;
+  baseUrl?: string;
+  narration?: boolean;
+  subtitles?: boolean;
 }): Promise<DemoConfig> {
   const projectRoot = findProjectRoot();
 
@@ -161,9 +173,13 @@ export async function loadConfigAsync(overrides?: {
   const cacheDir = userConfig.cache ?? process.env.DEMOREEL_CACHE_DIR ?? "demos/.cache";
   const outputDir = userConfig.output ?? process.env.DEMOREEL_OUTPUT_DIR ?? "demos/output";
 
+  const apiKey = userConfig.elevenLabs?.apiKey ?? process.env.ELEVENLABS_API_KEY ?? "";
+  const narration = overrides?.narration ?? userConfig.narration ?? !!apiKey;
+  const subtitles = overrides?.subtitles ?? userConfig.subtitles ?? true;
+
   return {
     elevenLabs: {
-      apiKey: userConfig.elevenLabs?.apiKey ?? process.env.ELEVENLABS_API_KEY ?? "",
+      apiKey,
       voiceId:
         overrides?.voiceId ??
         userConfig.elevenLabs?.voiceId ??
@@ -174,10 +190,12 @@ export async function loadConfigAsync(overrides?: {
         process.env.ELEVENLABS_MODEL_ID ??
         "eleven_multilingual_v2",
     },
+    narration,
+    subtitles,
     resolution: RESOLUTION_PRESETS[resolution] ?? RESOLUTION_PRESETS["1080p"],
     ffmpegPath: userConfig.ffmpegPath ?? process.env.FFMPEG_PATH ?? "ffmpeg",
     dataMode: userConfig.dataMode ?? (process.env.DATA_MODE as "mock" | "live") ?? "mock",
-    baseUrl: userConfig.baseUrl ?? process.env.BASE_URL ?? "http://localhost:3000",
+    baseUrl: overrides?.baseUrl ?? userConfig.baseUrl ?? process.env.BASE_URL ?? "http://localhost:3000",
     appUrls,
     paths: {
       root: projectRoot,

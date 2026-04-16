@@ -99,6 +99,36 @@ export interface MergeResult {
   durationMs: number;
 }
 
+export interface StepResult {
+  step: "validate" | "narrate" | "record" | "merge";
+  status: "passed" | "skipped" | "failed";
+  durationMs: number;
+  error?: string;
+}
+
+export interface PipelineResult {
+  success: boolean;
+  scriptName: string;
+  startedAt: string;
+  completedAt: string;
+  totalDurationMs: number;
+  /** Which step failed, if any */
+  failedStep?: "validate" | "narrate" | "record" | "merge";
+  error?: string;
+  steps: StepResult[];
+  output?: {
+    videoPath: string;
+    videoDurationMs: number;
+    chaptersPath: string;
+    resultPath: string;
+  };
+  audio?: {
+    totalSegments: number;
+    totalDurationMs: number;
+  };
+  validation?: ValidationResult;
+}
+
 export type Resolution = "1080p" | "4k";
 
 export interface DemoConfig {
@@ -107,6 +137,10 @@ export interface DemoConfig {
     voiceId: string;
     modelId: string;
   };
+  /** Enable TTS narration. Auto-disabled when ELEVENLABS_API_KEY is missing. */
+  narration: boolean;
+  /** Burn subtitles into the output video */
+  subtitles: boolean;
   resolution: { width: number; height: number };
   ffmpegPath: string;
   dataMode: DataMode;
@@ -131,6 +165,10 @@ export interface DemoreelUserConfig {
     voiceId?: string;
     modelId?: string;
   };
+  /** Enable TTS narration. Defaults to true when ELEVENLABS_API_KEY is set, false otherwise. */
+  narration?: boolean;
+  /** Burn subtitles into the output video. Defaults to true. */
+  subtitles?: boolean;
   baseUrl?: string;
   appUrls?: Record<string, string>;
   resolution?: Resolution;

@@ -14,6 +14,8 @@ export type {
   SegmentTiming,
   RecordingResult,
   MergeResult,
+  StepResult,
+  PipelineResult,
   Resolution,
   DataMode,
   DemoConfig,
@@ -32,10 +34,16 @@ export { runPipeline } from "./pipeline/pipeline.js";
 export type { PipelineOptions } from "./pipeline/pipeline.js";
 export { validate, printValidationReport } from "./pipeline/validate.js";
 export { narrate } from "./pipeline/narrate.js";
+export { generateTtsSegments } from "./pipeline/tts.js";
+export type { TtsInput } from "./pipeline/tts.js";
 export { record } from "./pipeline/record.js";
 export { merge } from "./pipeline/merge.js";
 export { generateSubtitles } from "./pipeline/subtitles.js";
 export { buildChapters, generateFfmetadata, generateYouTubeChapters } from "./pipeline/chapters.js";
+
+// E2E post-processing
+export { processRecordings } from "./e2e/process.js";
+export type { ProcessOptions, ProcessResult, ProcessedRecording } from "./e2e/process.js";
 
 // Scaffold
 export { createDemo, parseTarget } from "./scaffold.js";

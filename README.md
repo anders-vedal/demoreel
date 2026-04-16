@@ -15,7 +15,7 @@ npx demoreel record example
 # Output: demos/output/example.mp4
 ```
 
-**Requirements**: Node 18+, [ffmpeg](https://ffmpeg.org/download.html), [ElevenLabs API key](https://elevenlabs.io/)
+**Requirements**: Node 18+, [ffmpeg](https://ffmpeg.org/download.html). Optional: [ElevenLabs API key](https://elevenlabs.io/) for AI narration.
 
 ## Script Format
 
@@ -61,7 +61,7 @@ data_mode: mock
 | Script element | Becomes |
 |---|---|
 | `## Heading` | Chapter title + section overlay |
-| `> Blockquote` | Spoken narration (TTS) + burned-in subtitles |
+| `> Blockquote` | Spoken narration (TTS) + burned-in subtitles (when enabled) |
 | `- Action` | Browser automation (clicks, highlights, navigation) |
 | Section without `>` | Setup (runs before recording, not in video) |
 
@@ -116,12 +116,32 @@ demoreel clean                 # Clear .cache/
 # E2E narrations
 demoreel narration build       # Build .timings.json from word counts
 demoreel narration check       # Check staleness (--update to fix hashes)
+demoreel narration process     # Post-process recordings → polished MP4
 
 # Setup
 demoreel init                  # Initialize in current project
 ```
 
+### Common Options
+
+| Flag | Commands | What it does |
+|------|----------|-------------|
+| `--base-url <url>` | validate, narrate, record | Override the target app URL at invocation time |
+| `--voice <id>` | narrate, record | Override ElevenLabs voice |
+| `--resolution <res>` | record | `1080p` (default) or `4k` |
+| `--output <path>` | record | Custom output file path |
+| `--no-narration` | record | Skip TTS — produce silent video |
+| `--no-subtitles` | record | Skip subtitle burn-in |
+| `--browser-visible` | record | Show the browser during recording |
+| `--skip-validate` | record | Skip the validation step |
+| `--json` | record | Output `PipelineResult` JSON to stdout (progress goes to stderr) |
+| `--no-cache` | narrate, record | Force-regenerate all audio |
+
 ## Configuration
+
+Configuration is resolved with cascading priority: **CLI flags** > **`demoreel.config.ts`** > **`.env`** > **defaults**.
+
+For example, `--base-url` on the CLI beats `baseUrl` in the config file, which beats `BASE_URL` in `.env`.
 
 ### `demoreel.config.ts`
 
@@ -135,6 +155,10 @@ export default defineConfig({
     modelId: "eleven_multilingual_v2",
   },
   baseUrl: "http://localhost:3000",
+
+  // Optional: disable narration/subtitles for silent videos
+  // narration: false,   // default: true when ELEVENLABS_API_KEY is set
+  // subtitles: false,   // default: true
 
   // Multi-app URL map (optional):
   appUrls: {
@@ -173,7 +197,7 @@ Audio is cached by content hash: `sha256(narration text + voice ID + model ID)`.
 
 ## E2E Narration Integration
 
-Demoreel can also annotate your existing Playwright E2E tests with narration. This is lighter than scripted demos — your tests drive the browser, and narration plays over the recording.
+Demoreel can also produce polished demo videos from your existing Playwright E2E tests. Your tests drive the browser, demoreel adds AI narration, subtitles, and chapter markers — the same production treatment as scripted demos.
 
 ### Setup
 
@@ -201,10 +225,18 @@ lastUpdated: 2026-01-15
 > Coverage, freshness, and open issues update automatically.
 ```
 
-2. Add `pace()` to your tests:
+2. Add `markVideoStart()` and `pace()` to your tests:
 
 ```typescript
-import { pace } from "demoreel/playwright";
+import { pace, markVideoStart, flushMarkers } from "demoreel/playwright";
+
+test.beforeEach(async ({ page }, testInfo) => {
+  await markVideoStart(page, testInfo.titlePath[0], testInfo.title);
+});
+
+test.afterAll(() => {
+  flushMarkers();  // writes narrations/.markers.json
+});
 
 test("dashboard loads with metrics", async ({ page }) => {
   await page.goto("/dashboard");
@@ -224,12 +256,24 @@ export default demoreelRecordConfig(defineConfig({
 }));
 ```
 
-4. Record:
+4. Record and process:
 
 ```bash
-npx demoreel narration build
-DEMO_RECORD=1 npx playwright test --headed
+npx demoreel narration build          # word-count → .timings.json
+DEMO_RECORD=1 npx playwright test     # records video + timing markers
+npx demoreel narration process        # TTS + subtitles + chapters → MP4
 ```
+
+Step 5 (`narration process`) takes the raw Playwright recordings and `.markers.json`, generates TTS audio from the narration files, and produces polished MP4s with burned-in subtitles and chapter metadata — the same ffmpeg pipeline used by the demo script track.
+
+### `narration process` Options
+
+| Flag | What it does |
+|------|-------------|
+| `--dir <path>` | Narrations directory (default: `narrations`) |
+| `--output <path>` | Output directory for MP4 files |
+| `--no-cache` | Force-regenerate TTS audio |
+| `--spec <name>` | Process only recordings matching this spec |
 
 ## How the Pipeline Works
 
@@ -241,20 +285,111 @@ DEMO_RECORD=1 npx playwright test --headed
   │
   ├─ Step 2: narrate      ElevenLabs TTS for each segment's narration text.
   │                        Content-addressed cache — only changed text regenerates.
+  │                        Skipped when narration is disabled (--no-narration or no API key).
   │
   ├─ Step 3: record       Two-phase Playwright session:
   │                          Phase 1 (setup): login, mock data, capture state
   │                          Phase 2 (content): restore state, record video
   │                        Timing padded to match audio duration per segment.
+  │                        Without audio, uses action-count-based fallback timing.
   │
   └─ Step 4: merge        ffmpeg assembly:
-                             • Burn ASS subtitles (section titles + narration)
-                             • Timestamp-align each audio track
+                             • Burn ASS subtitles (unless --no-subtitles)
+                             • Timestamp-align each audio track (if narration enabled)
                              • Embed chapter metadata in MP4
                              • Generate YouTube chapter description
 ```
 
-Output: `demos/output/<name>.mp4` + `<name>.chapters.txt`
+Output: `demos/output/<name>.mp4` + `<name>.chapters.txt` + `<name>.result.json`
+
+### Structured Results
+
+Every pipeline run writes a `.result.json` file alongside the MP4 — on both success and failure:
+
+```json
+{
+  "success": true,
+  "scriptName": "dashboard-tour",
+  "startedAt": "2026-04-16T10:00:00.000Z",
+  "completedAt": "2026-04-16T10:02:30.000Z",
+  "totalDurationMs": 150000,
+  "steps": [
+    { "step": "validate", "status": "passed", "durationMs": 5200 },
+    { "step": "narrate", "status": "passed", "durationMs": 12000 },
+    { "step": "record", "status": "passed", "durationMs": 95000 },
+    { "step": "merge", "status": "passed", "durationMs": 37800 }
+  ],
+  "output": {
+    "videoPath": "demos/output/dashboard-tour.mp4",
+    "videoDurationMs": 45000,
+    "chaptersPath": "demos/output/dashboard-tour.chapters.txt",
+    "resultPath": "demos/output/dashboard-tour.result.json"
+  },
+  "audio": { "totalSegments": 5, "totalDurationMs": 38000 }
+}
+```
+
+On failure, the result includes `failedStep`, `error`, and (for validation failures) per-segment details:
+
+```json
+{
+  "success": false,
+  "failedStep": "validate",
+  "error": "Validation failed. Fix errors before recording.",
+  "steps": [
+    { "step": "validate", "status": "failed", "durationMs": 5200,
+      "error": "login: Timeout waiting for selector #username" }
+  ],
+  "validation": { "scriptName": "dashboard-tour", "allPassed": false, "segments": ["..."] }
+}
+```
+
+The CLI exits with code 1 on failure, making it safe for CI pipelines.
+
+### Machine-Readable Output (`--json`)
+
+For CI pipelines and automation, use `--json` to get the full `PipelineResult` on stdout:
+
+```bash
+# JSON to stdout, progress to stderr
+demoreel record my-demo --json
+
+# Capture just the video path
+demoreel record my-demo --json 2>/dev/null | jq -r '.output.videoPath'
+
+# Capture the full result
+result=$(demoreel record my-demo --json 2>/dev/null)
+```
+
+When `--json` is active, progress output (`[1/4] Validating...`, etc.) is redirected to stderr so stdout contains only the JSON object. The output shape is identical to the `.result.json` file.
+
+## Silent Videos (No Narration)
+
+Narration and subtitles are both optional. If no `ELEVENLABS_API_KEY` is set, narration is automatically disabled and demoreel produces silent videos — no error, no setup required.
+
+You can also disable them explicitly:
+
+```bash
+# Silent video (no TTS, no subtitles)
+demoreel record my-demo --no-narration --no-subtitles
+
+# Silent video with subtitles (section titles still appear)
+demoreel record my-demo --no-narration
+
+# Narrated video without burned-in subtitles
+demoreel record my-demo --no-subtitles
+```
+
+Or in `demoreel.config.ts`:
+
+```typescript
+export default defineConfig({
+  narration: false,
+  subtitles: false,
+});
+```
+
+When narration is disabled, recording timing falls back to action-count-based pacing (2s per action, minimum 3s per segment) instead of matching audio duration.
 
 ## Voice Configuration
 
@@ -266,6 +401,16 @@ demoreel record my-demo --voice <elevenlabs-voice-id>
 
 # Change default in .env or config
 ELEVENLABS_VOICE_ID=<your-preferred-voice>
+```
+
+## Base URL Override
+
+By default, the target URL comes from `demoreel.config.ts`, `BASE_URL` env var, or the script's `url`/`app` frontmatter. You can override it at invocation time with `--base-url`:
+
+```bash
+# Point at a staging deployment
+demoreel validate my-demo --base-url https://staging.example.com
+demoreel record my-demo --base-url https://staging.example.com
 ```
 
 Available ElevenLabs voices: [elevenlabs.io/voice-library](https://elevenlabs.io/voice-library)
@@ -299,7 +444,7 @@ Running `npx demoreel init` in your project:
 |---|---|
 | Creates `demos/scripts/`, `demos/.cache/`, `demos/output/` | Always |
 | Creates `demoreel.config.ts` | If not present |
-| Adds `ELEVENLABS_API_KEY=` to `.env` | If `.env` exists and key not present |
+| Adds `ELEVENLABS_API_KEY=` to `.env` | If `.env` exists and key not present (optional — narration auto-disables without it) |
 | Adds cache/output to `.gitignore` | If `.gitignore` exists |
 | Creates `demos/scripts/example.demo.md` | If not present |
 | Installs `/create-demo` + `/create-narration` skills | If `.claude/` directory exists |
@@ -315,17 +460,20 @@ Flags:
 Demoreel can also be used as a library:
 
 ```typescript
-import { parseMarkdown, runPipeline, loadConfig, defineConfig } from "demoreel";
-import { pace, buildTimings } from "demoreel/playwright";
+import { parseMarkdown, runPipeline, processRecordings } from "demoreel";
+import { pace, markVideoStart, flushMarkers, buildTimings } from "demoreel/playwright";
 
-// Parse a script
-const script = parseMarkdown("demos/scripts/my-demo.demo.md");
-console.log(script.segments.length, "segments");
-
-// Run the full pipeline
-const config = loadConfig();
+// Demo script pipeline — returns PipelineResult (never throws)
 const result = await runPipeline("my-demo", { resolution: "1080p" });
-console.log("Output:", result.outputPath);
+if (result.success) {
+  console.log("Output:", result.output!.videoPath);
+} else {
+  console.error(`Failed at ${result.failedStep}: ${result.error}`);
+}
+
+// E2E post-processing — after DEMO_RECORD=1 test run
+const e2eResult = await processRecordings({ spec: "dashboard" });
+console.log(`Processed ${e2eResult.processed.length} recordings`);
 ```
 
 ## Contributing
