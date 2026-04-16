@@ -57,7 +57,7 @@ export async function narrate(
 ): Promise<AudioSegment[]> {
   if (!config.elevenLabs.apiKey) {
     throw new Error(
-      "ELEVENLABS_API_KEY not set. Add it to .env or demoscript.config.ts.",
+      "ELEVENLABS_API_KEY not set. Add it to .env or demoreel.config.ts.",
     );
   }
 

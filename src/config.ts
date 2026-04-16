@@ -2,15 +2,15 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import dotenv from "dotenv";
-import type { DemoConfig, DemoscriptUserConfig, Resolution, Script } from "./types.js";
+import type { DemoConfig, DemoreelUserConfig, Resolution, Script } from "./types.js";
 
 const RESOLUTION_PRESETS: Record<Resolution, { width: number; height: number }> = {
   "1080p": { width: 1920, height: 1080 },
   "4k": { width: 3840, height: 2160 },
 };
 
-/** Identity function that provides type-safe config authoring in demoscript.config.ts */
-export function defineConfig(config: DemoscriptUserConfig): DemoscriptUserConfig {
+/** Identity function that provides type-safe config authoring in demoreel.config.ts */
+export function defineConfig(config: DemoreelUserConfig): DemoreelUserConfig {
   return config;
 }
 
@@ -30,12 +30,12 @@ function findUp(fileName: string, startDir: string): string | undefined {
 }
 
 /**
- * Find the project root by looking for demoscript.config.ts/.js/.mjs,
+ * Find the project root by looking for demoreel.config.ts/.js/.mjs,
  * or falling back to the nearest package.json.
  */
 function findProjectRoot(): string {
   const cwd = process.cwd();
-  const configNames = ["demoscript.config.ts", "demoscript.config.js", "demoscript.config.mjs"];
+  const configNames = ["demoreel.config.ts", "demoreel.config.js", "demoreel.config.mjs"];
 
   for (const name of configNames) {
     const found = findUp(name, cwd);
@@ -50,17 +50,17 @@ function findProjectRoot(): string {
 }
 
 /**
- * Try to load demoscript.config.ts/.js/.mjs from the project root.
+ * Try to load demoreel.config.ts/.js/.mjs from the project root.
  */
-async function loadUserConfig(projectRoot: string): Promise<DemoscriptUserConfig> {
-  const configNames = ["demoscript.config.ts", "demoscript.config.js", "demoscript.config.mjs"];
+async function loadUserConfig(projectRoot: string): Promise<DemoreelUserConfig> {
+  const configNames = ["demoreel.config.ts", "demoreel.config.js", "demoreel.config.mjs"];
 
   for (const name of configNames) {
     const configPath = path.join(projectRoot, name);
     if (fs.existsSync(configPath)) {
       try {
         const mod = await import(pathToFileURL(configPath).href);
-        return (mod.default ?? mod) as DemoscriptUserConfig;
+        return (mod.default ?? mod) as DemoreelUserConfig;
       } catch {
         // Config file exists but couldn't be loaded — fall through to env vars
       }
@@ -73,7 +73,7 @@ async function loadUserConfig(projectRoot: string): Promise<DemoscriptUserConfig
 /**
  * Load configuration with cascading priority:
  * 1. CLI overrides (passed as argument)
- * 2. demoscript.config.ts (typed config file)
+ * 2. demoreel.config.ts (typed config file)
  * 3. .env file
  * 4. Defaults
  */
@@ -98,9 +98,9 @@ export function loadConfig(overrides?: {
   }
 
   // Default paths relative to project root
-  const scriptsDir = process.env.DEMOSCRIPT_SCRIPTS_DIR ?? "demos/scripts";
-  const cacheDir = process.env.DEMOSCRIPT_CACHE_DIR ?? "demos/.cache";
-  const outputDir = process.env.DEMOSCRIPT_OUTPUT_DIR ?? "demos/output";
+  const scriptsDir = process.env.DEMOREEL_SCRIPTS_DIR ?? "demos/scripts";
+  const cacheDir = process.env.DEMOREEL_CACHE_DIR ?? "demos/.cache";
+  const outputDir = process.env.DEMOREEL_OUTPUT_DIR ?? "demos/output";
 
   return {
     elevenLabs: {
@@ -125,7 +125,7 @@ export function loadConfig(overrides?: {
 }
 
 /**
- * Load config asynchronously — supports demoscript.config.ts with dynamic imports.
+ * Load config asynchronously — supports demoreel.config.ts with dynamic imports.
  * The sync loadConfig() is kept for backwards compatibility with the CLI.
  */
 export async function loadConfigAsync(overrides?: {
@@ -157,9 +157,9 @@ export async function loadConfigAsync(overrides?: {
     Object.assign(appUrls, userConfig.appUrls);
   }
 
-  const scriptsDir = userConfig.scripts ?? process.env.DEMOSCRIPT_SCRIPTS_DIR ?? "demos/scripts";
-  const cacheDir = userConfig.cache ?? process.env.DEMOSCRIPT_CACHE_DIR ?? "demos/.cache";
-  const outputDir = userConfig.output ?? process.env.DEMOSCRIPT_OUTPUT_DIR ?? "demos/output";
+  const scriptsDir = userConfig.scripts ?? process.env.DEMOREEL_SCRIPTS_DIR ?? "demos/scripts";
+  const cacheDir = userConfig.cache ?? process.env.DEMOREEL_CACHE_DIR ?? "demos/.cache";
+  const outputDir = userConfig.output ?? process.env.DEMOREEL_OUTPUT_DIR ?? "demos/output";
 
   return {
     elevenLabs: {

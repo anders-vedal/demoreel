@@ -17,7 +17,7 @@ export type {
   Resolution,
   DataMode,
   DemoConfig,
-  DemoscriptUserConfig,
+  DemoreelUserConfig,
 } from "./types.js";
 
 // Config

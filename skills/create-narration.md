@@ -65,14 +65,14 @@ Calculate the SHA-256 hash of the spec file content:
 sha256sum <spec-file>
 ```
 
-Put this in the frontmatter's `specHash` field. This enables staleness detection — when the spec changes, `demoscript narration check` will flag the narration as needing review.
+Put this in the frontmatter's `specHash` field. This enables staleness detection — when the spec changes, `demoreel narration check` will flag the narration as needing review.
 
 ### 5. Suggest pace() Integration
 
 Show the developer exactly where to add `pace()` calls in the spec. The call should go after primary assertions, when the screen is in a clean visible state:
 
 ```typescript
-import { pace } from 'demoscript/playwright';
+import { pace } from 'demoreel/playwright';
 
 test('dashboard loads with metrics', async ({ page }) => {
   await page.goto('/dashboard');
@@ -86,7 +86,7 @@ test('dashboard loads with metrics', async ({ page }) => {
 
 After creating the narration file, run:
 ```bash
-npx demoscript narration build
+npx demoreel narration build
 ```
 
 This generates `.timings.json` from word counts, which `pace()` reads at runtime.
@@ -108,4 +108,4 @@ Show the user:
 - Number of sections created
 - Estimated total narration duration
 - Where to add `pace()` calls (with line numbers)
-- Next steps: `demoscript narration build` then `DEMO_RECORD=1 npx playwright test --headed`
+- Next steps: `demoreel narration build` then `DEMO_RECORD=1 npx playwright test --headed`

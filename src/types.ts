@@ -124,8 +124,8 @@ export interface DemoConfig {
   };
 }
 
-/** User-facing configuration for demoscript.config.ts */
-export interface DemoscriptUserConfig {
+/** User-facing configuration for demoreel.config.ts */
+export interface DemoreelUserConfig {
   elevenLabs?: {
     apiKey?: string;
     voiceId?: string;

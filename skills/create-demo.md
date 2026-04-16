@@ -6,13 +6,13 @@ model: opus
 
 # Create Demo Script
 
-You are helping a developer create demo video scripts (`.demo.md` files) for demoscript — a tool that turns markdown into production-quality demo videos with AI narration.
+You are helping a developer create demo video scripts (`.demo.md` files) for demoreel — a tool that turns markdown into production-quality demo videos with AI narration.
 
 User's request: $ARGUMENTS
 
 ## How This Works
 
-Demoscript uses markdown scripts as source of truth:
+Demoreel uses markdown scripts as source of truth:
 - **Narration** (blockquotes `>`) is sent to ElevenLabs TTS for voiceover
 - **Actions** (list items `- `) drive Playwright browser automation
 - The video is recorded with timing matched to the audio
@@ -125,7 +125,7 @@ Reference it in the script with `- Run hook setup-mock-data` in a Setup section.
 After creating the script, run the parser to verify:
 
 ```bash
-npx demoscript list
+npx demoreel list
 ```
 
 ### 7. Present the Result
@@ -134,7 +134,7 @@ Show the user:
 - The script file path
 - A summary of segments and estimated duration
 - Any selectors you couldn't find (flag as needing attention)
-- Next steps: `demoscript validate <script>` then `demoscript record <script>`
+- Next steps: `demoreel validate <script>` then `demoreel record <script>`
 
 ## Important Rules
 

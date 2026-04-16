@@ -14,15 +14,15 @@ import type { PlaywrightTestConfig } from "@playwright/test";
  * Usage in playwright.config.ts:
  * ```typescript
  * import { defineConfig } from '@playwright/test';
- * import { demoscriptRecordConfig } from 'demoscript/playwright';
+ * import { demoreelRecordConfig } from 'demoreel/playwright';
  *
- * export default demoscriptRecordConfig(defineConfig({
+ * export default demoreelRecordConfig(defineConfig({
  *   testDir: './e2e',
  *   // ... normal config
  * }));
  * ```
  */
-export function demoscriptRecordConfig(
+export function demoreelRecordConfig(
   baseConfig: PlaywrightTestConfig,
   options?: { timeout?: number },
 ): PlaywrightTestConfig {

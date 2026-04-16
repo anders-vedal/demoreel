@@ -13,11 +13,11 @@ Initial release.
 - **ElevenLabs TTS**: AI narration with content-addressed caching (SHA-256)
 - **ASS subtitles**: section title overlays + narration text burned into video
 - **Chapter markers**: MP4 embedded chapters + YouTube chapter description file
-- **E2E narration integration** (`demoscript/playwright`):
+- **E2E narration integration** (`demoreel/playwright`):
   - `pace()` — pauses tests during recording for narration duration
   - `buildTimings()` — generates timing data from narration word counts
   - `checkNarrations()` — staleness detection via specHash comparison
-  - `demoscriptRecordConfig()` — Playwright config modifier for recording mode
-- **`demoscript init`**: project scaffolding with config, directories, gitignore, Claude skills
+  - `demoreelRecordConfig()` — Playwright config modifier for recording mode
+- **`demoreel init`**: project scaffolding with config, directories, gitignore, Claude skills
 - **Claude Code skills**: `/create-demo` and `/create-narration` installed automatically
 - **Two-phase recording**: setup context (login/mock) → storageState transfer → recording context

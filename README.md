@@ -1,17 +1,17 @@
-# demoscript
+# demoreel
 
 Turn markdown scripts into production-quality demo videos with AI narration.
 
-Write your demo as a `.demo.md` file with narration text and browser actions. Demoscript generates spoken audio (ElevenLabs), records the browser (Playwright), burns in subtitles and chapter markers, and outputs a polished MP4.
+Write your demo as a `.demo.md` file with narration text and browser actions. Demoreel generates spoken audio (ElevenLabs), records the browser (Playwright), burns in subtitles and chapter markers, and outputs a polished MP4.
 
 ## Quick Start
 
 ```bash
-npm install -D demoscript
-npx demoscript init
+npm install -D demoreel
+npx demoreel init
 # Edit demos/scripts/example.demo.md
-npx demoscript validate example
-npx demoscript record example
+npx demoreel validate example
+npx demoreel record example
 # Output: demos/output/example.mp4
 ```
 
@@ -106,27 +106,27 @@ Reference hooks in your script: `- Run hook setup-mock-data`
 
 ```bash
 # Demo scripts
-demoscript create <targets...>   # Scaffold new .demo.md + .hooks.ts
-demoscript validate <script>     # Dry-run actions (no audio/video cost)
-demoscript narrate <script>      # Generate TTS audio only (cached)
-demoscript record <script>       # Full pipeline → MP4
-demoscript list                  # Show all scripts with status
-demoscript clean                 # Clear .cache/
+demoreel create <targets...>   # Scaffold new .demo.md + .hooks.ts
+demoreel validate <script>     # Dry-run actions (no audio/video cost)
+demoreel narrate <script>      # Generate TTS audio only (cached)
+demoreel record <script>       # Full pipeline → MP4
+demoreel list                  # Show all scripts with status
+demoreel clean                 # Clear .cache/
 
 # E2E narrations
-demoscript narration build       # Build .timings.json from word counts
-demoscript narration check       # Check staleness (--update to fix hashes)
+demoreel narration build       # Build .timings.json from word counts
+demoreel narration check       # Check staleness (--update to fix hashes)
 
 # Setup
-demoscript init                  # Initialize in current project
+demoreel init                  # Initialize in current project
 ```
 
 ## Configuration
 
-### `demoscript.config.ts`
+### `demoreel.config.ts`
 
 ```typescript
-import { defineConfig } from "demoscript";
+import { defineConfig } from "demoreel";
 
 export default defineConfig({
   elevenLabs: {
@@ -173,12 +173,12 @@ Audio is cached by content hash: `sha256(narration text + voice ID + model ID)`.
 
 ## E2E Narration Integration
 
-Demoscript can also annotate your existing Playwright E2E tests with narration. This is lighter than scripted demos — your tests drive the browser, and narration plays over the recording.
+Demoreel can also annotate your existing Playwright E2E tests with narration. This is lighter than scripted demos — your tests drive the browser, and narration plays over the recording.
 
 ### Setup
 
 ```bash
-npx demoscript init --e2e
+npx demoreel init --e2e
 ```
 
 ### Usage
@@ -204,7 +204,7 @@ lastUpdated: 2026-01-15
 2. Add `pace()` to your tests:
 
 ```typescript
-import { pace } from "demoscript/playwright";
+import { pace } from "demoreel/playwright";
 
 test("dashboard loads with metrics", async ({ page }) => {
   await page.goto("/dashboard");
@@ -217,9 +217,9 @@ test("dashboard loads with metrics", async ({ page }) => {
 
 ```typescript
 import { defineConfig } from "@playwright/test";
-import { demoscriptRecordConfig } from "demoscript/playwright";
+import { demoreelRecordConfig } from "demoreel/playwright";
 
-export default demoscriptRecordConfig(defineConfig({
+export default demoreelRecordConfig(defineConfig({
   testDir: "./e2e",
 }));
 ```
@@ -227,7 +227,7 @@ export default demoscriptRecordConfig(defineConfig({
 4. Record:
 
 ```bash
-npx demoscript narration build
+npx demoreel narration build
 DEMO_RECORD=1 npx playwright test --headed
 ```
 
@@ -262,7 +262,7 @@ Default voice: Rachel (`21m00Tcm4TlvDq8ikWAM`), model: `eleven_multilingual_v2`.
 
 ```bash
 # Override per-recording
-demoscript record my-demo --voice <elevenlabs-voice-id>
+demoreel record my-demo --voice <elevenlabs-voice-id>
 
 # Change default in .env or config
 ELEVENLABS_VOICE_ID=<your-preferred-voice>
@@ -284,21 +284,21 @@ rather than inventing them.
 
 ## Claude Code Integration
 
-Demoscript ships with [Claude Code](https://claude.ai/claude-code) skills that `demoscript init` installs into `.claude/commands/`:
+Demoreel ships with [Claude Code](https://claude.ai/claude-code) skills that `demoreel init` installs into `.claude/commands/`:
 
 - **`/create-demo`** — Interactive demo script authoring. Claude researches your actual codebase for real `data-testid` selectors, writes the `.demo.md` script and `.hooks.ts` file, then validates.
 - **`/create-narration`** — Generate narration for existing E2E specs. Claude reads your Playwright tests and writes matching `.narration.md` files with correct `## heading` mappings.
 
 These skills work in any project — they're generic and use the project's own codebase for context.
 
-## `demoscript init` Reference
+## `demoreel init` Reference
 
-Running `npx demoscript init` in your project:
+Running `npx demoreel init` in your project:
 
 | What it does | Condition |
 |---|---|
 | Creates `demos/scripts/`, `demos/.cache/`, `demos/output/` | Always |
-| Creates `demoscript.config.ts` | If not present |
+| Creates `demoreel.config.ts` | If not present |
 | Adds `ELEVENLABS_API_KEY=` to `.env` | If `.env` exists and key not present |
 | Adds cache/output to `.gitignore` | If `.gitignore` exists |
 | Creates `demos/scripts/example.demo.md` | If not present |
@@ -312,11 +312,11 @@ Flags:
 
 ## Programmatic API
 
-Demoscript can also be used as a library:
+Demoreel can also be used as a library:
 
 ```typescript
-import { parseMarkdown, runPipeline, loadConfig, defineConfig } from "demoscript";
-import { pace, buildTimings } from "demoscript/playwright";
+import { parseMarkdown, runPipeline, loadConfig, defineConfig } from "demoreel";
+import { pace, buildTimings } from "demoreel/playwright";
 
 // Parse a script
 const script = parseMarkdown("demos/scripts/my-demo.demo.md");

@@ -38,7 +38,7 @@ export interface InitResult {
 }
 
 /**
- * Initialize demoscript in the current project.
+ * Initialize demoreel in the current project.
  *
  * Creates directory structure, config files, and optionally installs
  * Claude skills and E2E narration support.
@@ -72,8 +72,8 @@ export async function initProject(
     }
   }
 
-  // --- Create demoscript.config.ts ---
-  const configPath = path.join(projectRoot, "demoscript.config.ts");
+  // --- Create demoreel.config.ts ---
+  const configPath = path.join(projectRoot, "demoreel.config.ts");
   if (!fs.existsSync(configPath)) {
     // Detect a baseUrl from existing vite/playwright config
     let baseUrl = "http://localhost:3000";
@@ -90,7 +90,7 @@ export async function initProject(
       }
     } catch { /* ignore */ }
 
-    const configContent = `import { defineConfig } from "demoscript";
+    const configContent = `import { defineConfig } from "demoreel";
 
 export default defineConfig({
   elevenLabs: {
@@ -113,9 +113,9 @@ export default defineConfig({
 });
 `;
     fs.writeFileSync(configPath, configContent);
-    created.push("demoscript.config.ts");
+    created.push("demoreel.config.ts");
   } else {
-    skipped.push("demoscript.config.ts");
+    skipped.push("demoreel.config.ts");
   }
 
   // --- Update .env if it exists ---
@@ -123,7 +123,7 @@ export default defineConfig({
   if (fs.existsSync(envPath)) {
     const envContent = fs.readFileSync(envPath, "utf-8");
     if (!envContent.includes("ELEVENLABS_API_KEY")) {
-      fs.appendFileSync(envPath, "\n# Demoscript TTS\nELEVENLABS_API_KEY=\n");
+      fs.appendFileSync(envPath, "\n# Demoreel TTS\nELEVENLABS_API_KEY=\n");
       created.push(".env (appended ELEVENLABS_API_KEY)");
     }
   }
@@ -142,7 +142,7 @@ export default defineConfig({
     if (additions.length > 0) {
       fs.appendFileSync(
         gitignorePath,
-        "\n# Demoscript\n" + additions.join("\n") + "\n",
+        "\n# Demoreel\n" + additions.join("\n") + "\n",
       );
       created.push(`.gitignore (added ${additions.join(", ")})`);
     }

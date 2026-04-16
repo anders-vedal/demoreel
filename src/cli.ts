@@ -16,7 +16,7 @@ import type { Resolution } from "./types.js";
 const pkg = { version: "1.0.0" };
 
 const program = new Command()
-  .name("demoscript")
+  .name("demoreel")
   .description("Turn markdown scripts into production-quality demo videos with AI narration")
   .version(pkg.version);
 
@@ -24,7 +24,7 @@ const program = new Command()
 
 program
   .command("init")
-  .description("Initialize demoscript in the current project")
+  .description("Initialize demoreel in the current project")
   .option("-y, --yes", "Accept all defaults")
   .option("--skip-e2e", "Skip E2E narration setup even if Playwright detected")
   .option("--e2e", "Force E2E narration setup")
@@ -35,7 +35,7 @@ program
       forceE2e: opts.e2e,
     });
 
-    console.log("\ndemoscript initialized!\n");
+    console.log("\ndemoreel initialized!\n");
 
     if (result.created.length > 0) {
       console.log("Created:");
@@ -68,8 +68,8 @@ program
       "\nNext steps:\n" +
       "  1. Add your ELEVENLABS_API_KEY to .env\n" +
       "  2. Edit demos/scripts/example.demo.md\n" +
-      "  3. Run: npx demoscript validate example\n" +
-      "  4. Run: npx demoscript record example\n",
+      "  3. Run: npx demoreel validate example\n" +
+      "  4. Run: npx demoreel record example\n",
     );
   });
 
@@ -115,9 +115,9 @@ program
       console.log(
         "\nNext steps:\n" +
         "  1. Edit the .demo.md script — update narration and actions\n" +
-        "  2. Run: demoscript validate <script>   (dry-run actions)\n" +
-        "  3. Run: demoscript narrate <script>    (generate audio)\n" +
-        "  4. Run: demoscript record <script>     (full pipeline)\n",
+        "  2. Run: demoreel validate <script>   (dry-run actions)\n" +
+        "  3. Run: demoreel narrate <script>    (generate audio)\n" +
+        "  4. Run: demoreel record <script>     (full pipeline)\n",
       );
     },
   );
@@ -196,7 +196,7 @@ program
     const scriptsDir = config.paths.scripts;
 
     if (!fs.existsSync(scriptsDir)) {
-      console.log("No scripts directory found. Run: demoscript init");
+      console.log("No scripts directory found. Run: demoreel init");
       return;
     }
 
@@ -265,7 +265,7 @@ narrationCmd
     const narrationsDir = path.resolve(process.cwd(), opts.dir);
     if (!fs.existsSync(narrationsDir)) {
       console.error(`Narrations directory not found: ${narrationsDir}`);
-      console.error("Run: demoscript init --e2e");
+      console.error("Run: demoreel init --e2e");
       process.exit(1);
     }
     const outputPath = path.join(narrationsDir, ".timings.json");

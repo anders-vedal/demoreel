@@ -4,7 +4,7 @@ description: Prepare and publish a new release to npm
 
 # Release
 
-Prepare a new version release of demoscript.
+Prepare a new version release of demoreel.
 
 ## Steps
 

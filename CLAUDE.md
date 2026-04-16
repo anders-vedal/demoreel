@@ -1,19 +1,19 @@
-# CLAUDE.md — demoscript
+# CLAUDE.md — demoreel
 
 Open-source CLI tool that turns markdown scripts into production-quality demo videos
 with AI narration (ElevenLabs TTS + Playwright recording + ffmpeg assembly).
 
-Published as `demoscript` on npm. MIT license. Repo: `anders-vedal/demoscript`.
+Published as `demoreel` on npm. MIT license. Repo: `anders-vedal/demoreel`.
 
 ## Repository Structure
 
 ```
-demoscript/
+demoreel/
 ├── src/
 │   ├── cli.ts              # Commander CLI — 11 commands (init, create, validate, narrate, record, list, clean, narration build/check)
-│   ├── config.ts           # Config loading: demoscript.config.ts > .env > defaults. Walks up from cwd() to find project root.
-│   ├── init.ts             # `demoscript init` — scaffolds dirs, config, gitignore, Claude skills in consuming projects
-│   ├── scaffold.ts         # `demoscript create` — generates .demo.md + .hooks.ts templates
+│   ├── config.ts           # Config loading: demoreel.config.ts > .env > defaults. Walks up from cwd() to find project root.
+│   ├── init.ts             # `demoreel init` — scaffolds dirs, config, gitignore, Claude skills in consuming projects
+│   ├── scaffold.ts         # `demoreel create` — generates .demo.md + .hooks.ts templates
 │   ├── types.ts            # All TypeScript interfaces (Script, Segment, ActionStep, DemoConfig, etc.)
 │   ├── index.ts            # Public API re-exports for programmatic use
 │   │
@@ -34,25 +34,25 @@ demoscript/
 │   │   ├── browser.ts      # Chromium launch, context creation, video recording setup
 │   │   └── actions.ts      # executeAction() dispatcher + highlight/scrollTo/typeNaturally helpers
 │   │
-│   └── e2e/                # "demoscript/playwright" subpath export — E2E test narration integration
-│       ├── index.ts        # Re-exports: pace(), buildTimings(), checkNarrations(), demoscriptRecordConfig()
+│   └── e2e/                # "demoreel/playwright" subpath export — E2E test narration integration
+│       ├── index.ts        # Re-exports: pace(), buildTimings(), checkNarrations(), demoreelRecordConfig()
 │       ├── pace.ts         # pace(page, label) — pauses tests during DEMO_RECORD=1 for narration duration
 │       ├── build-timings.ts  # Parses .narration.md files → .timings.json (word count → duration estimate)
 │       ├── check-narrations.ts  # specHash staleness detection — flags narrations when specs change
 │       └── record-config.ts     # Playwright config modifier for recording mode (timeout, workers, video)
 │
-├── skills/                 # Claude Code slash commands — shipped with the npm package, installed by `demoscript init`
+├── skills/                 # Claude Code slash commands — shipped with the npm package, installed by `demoreel init`
 │   ├── create-demo.md      # /create-demo — interactive .demo.md authoring (researches selectors, writes script + hooks)
 │   └── create-narration.md # /create-narration — generates .narration.md for existing Playwright specs
 │
-├── templates/              # Files copied into consuming projects by `demoscript init`
+├── templates/              # Files copied into consuming projects by `demoreel init`
 │   ├── example.demo.md     # Starter demo script
 │   └── example.hooks.ts    # Starter hooks file with route interception pattern
 │
 ├── dist/                   # Build output (tsup, not committed)
 │   ├── index.js + .d.ts    # Main entry: programmatic API
-│   ├── cli.js + .d.ts      # CLI entry: bin/demoscript
-│   └── e2e/index.js + .d.ts  # Subpath entry: demoscript/playwright
+│   ├── cli.js + .d.ts      # CLI entry: bin/demoreel
+│   └── e2e/index.js + .d.ts  # Subpath entry: demoreel/playwright
 │
 ├── package.json            # Subpath exports: "." and "./playwright"
 ├── tsup.config.ts          # Build config — 3 entry points, ESM, dts, sourcemaps
@@ -129,18 +129,18 @@ Content-addressed by `sha256(narrationText + voiceId + modelId)`:
 Two subpath exports in package.json:
 
 - `"."` (main) — full API: `parseMarkdown`, `runPipeline`, `validate`, `narrate`, `record`, `merge`, `defineConfig`, types
-- `"./playwright"` — lightweight E2E integration: `pace()`, `buildTimings()`, `checkNarrations()`, `demoscriptRecordConfig()`
+- `"./playwright"` — lightweight E2E integration: `pace()`, `buildTimings()`, `checkNarrations()`, `demoreelRecordConfig()`
 
 The `./playwright` export has `@playwright/test` as an optional peer dependency. Projects
-importing from `demoscript/playwright` already have Playwright installed.
+importing from `demoreel/playwright` already have Playwright installed.
 
 ## Key Design Decisions
 
 - **Markdown as single source of truth**: Everything (narration, actions, chapter structure) lives in one `.demo.md` file. Nothing goes out of sync.
 - **ElevenLabs only**: No TTS provider abstraction. Simpler code, best quality. Can add providers later without breaking the API.
-- **Playwright as a library, not a test runner**: Demoscript uses Playwright for browser automation but never touches `playwright.config.ts` or test suites. No conflict with existing E2E setups.
-- **Config file + .env**: Structural config (paths, URLs) in typed `demoscript.config.ts`. Secrets (API keys) in `.env`. Both are optional — env vars alone work fine.
-- **Skills ship with the package**: Claude Code skills in `skills/` are installed by `demoscript init` into `.claude/commands/`. They're generic — no project-specific references.
+- **Playwright as a library, not a test runner**: Demoreel uses Playwright for browser automation but never touches `playwright.config.ts` or test suites. No conflict with existing E2E setups.
+- **Config file + .env**: Structural config (paths, URLs) in typed `demoreel.config.ts`. Secrets (API keys) in `.env`. Both are optional — env vars alone work fine.
+- **Skills ship with the package**: Claude Code skills in `skills/` are installed by `demoreel init` into `.claude/commands/`. They're generic — no project-specific references.
 
 ## Testing
 
