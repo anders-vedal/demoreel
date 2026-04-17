@@ -12,7 +12,9 @@ import { initProject } from "./init.js";
 import { buildTimings } from "./e2e/build-timings.js";
 import { checkNarrations, updateHashes } from "./e2e/check-narrations.js";
 import { processRecordings } from "./e2e/process.js";
-import type { Resolution } from "./types.js";
+import { processVideo } from "./pipeline/process-video.js";
+import { processBatch } from "./pipeline/process-batch.js";
+import type { BatchManifest, Resolution, VideoSegmentInput } from "./types.js";
 
 const pkg = { version: "1.0.0" };
 
@@ -169,6 +171,7 @@ program
   .option("--no-subtitles", "Skip subtitle burn-in")
   .option("--browser-visible", "Show browser for debugging")
   .option("--skip-validate", "Skip validation step")
+  .option("--thumbnail <ms>", "Extract poster frame at timestamp (ms from start)")
   .option("--json", "Output result as JSON to stdout (progress goes to stderr)")
   .action(
     async (
@@ -183,6 +186,7 @@ program
         subtitles: boolean;
         browserVisible?: boolean;
         skipValidate?: boolean;
+        thumbnail?: string;
         json?: boolean;
       },
     ) => {
@@ -203,10 +207,241 @@ program
         subtitles: opts.subtitles === false ? false : undefined,
         browserVisible: opts.browserVisible,
         skipValidate: opts.skipValidate,
+        thumbnail: opts.thumbnail ? Number(opts.thumbnail) : undefined,
       });
 
       if (opts.json) {
         process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+      }
+
+      if (!result.success) {
+        process.exit(1);
+      }
+    },
+  );
+
+// ─── Process Video ──────────────────────────────────────────────────────────
+
+program
+  .command("process-video")
+  .description("Add narration, subtitles, and chapters to an existing video")
+  .requiredOption("--video <path>", "Path to the input video file")
+  .option("--segments <path>", "Path to segments JSON file (mutually exclusive with --playwright-report)")
+  .option("--playwright-report <path>", "Path to Playwright JSON reporter output (auto-generates segment timing from test steps)")
+  .option("--test-title <title>", "Select a specific test by title (when report contains multiple tests)")
+  .option("--narration-file <path>", "Path to .narration.md or JSON narration map (used with --playwright-report)")
+  .option("--output <path>", "Output file path (default: <video-name>.mp4 in output dir)")
+  .option("--title <text>", "Video title (for chapters/metadata)")
+  .option("--description <text>", "Video description")
+  .option("--voice <id>", "Override ElevenLabs voice")
+  .option("--no-narration", "Skip TTS narration — produce silent video with chapters only")
+  .option("--no-subtitles", "Skip subtitle burn-in")
+  .option("--no-cache", "Force regenerate TTS audio")
+  .option("--thumbnail <ms>", "Extract poster frame at timestamp (ms from start)")
+  .option("--json", "Output result as JSON to stdout (progress goes to stderr)")
+  .action(
+    async (opts: {
+      video: string;
+      segments?: string;
+      playwrightReport?: string;
+      testTitle?: string;
+      narrationFile?: string;
+      output?: string;
+      title?: string;
+      description?: string;
+      voice?: string;
+      narration: boolean;
+      subtitles: boolean;
+      cache: boolean;
+      thumbnail?: string;
+      json?: boolean;
+    }) => {
+      if (opts.json) {
+        const util = await import("node:util");
+        console.log = (...args: unknown[]) => {
+          process.stderr.write(util.format(...args) + "\n");
+        };
+      }
+
+      // Validate mutual exclusivity
+      if (opts.segments && opts.playwrightReport) {
+        console.error("Cannot use both --segments and --playwright-report");
+        process.exit(1);
+      }
+      if (!opts.segments && !opts.playwrightReport) {
+        console.error("Either --segments or --playwright-report is required");
+        process.exit(1);
+      }
+      if (opts.testTitle && !opts.playwrightReport) {
+        console.error("--test-title can only be used with --playwright-report");
+        process.exit(1);
+      }
+      if (opts.narrationFile && !opts.playwrightReport) {
+        console.error("--narration-file can only be used with --playwright-report");
+        process.exit(1);
+      }
+
+      const videoPath = path.resolve(process.cwd(), opts.video);
+
+      let segments: VideoSegmentInput[];
+      let fileTitle: string | undefined;
+      let fileDescription: string | undefined;
+
+      if (opts.playwrightReport) {
+        // ── Playwright report path ──
+        const { segmentsFromPlaywrightReport } = await import("./pipeline/playwright-report.js");
+        try {
+          segments = segmentsFromPlaywrightReport({
+            reportPath: path.resolve(process.cwd(), opts.playwrightReport),
+            testTitle: opts.testTitle,
+            narration: opts.narrationFile
+              ? path.resolve(process.cwd(), opts.narrationFile)
+              : undefined,
+          });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          console.error(`Failed to parse Playwright report: ${message}`);
+          process.exit(1);
+        }
+      } else {
+        // ── Segments JSON path ──
+        const segmentsPath = path.resolve(process.cwd(), opts.segments!);
+
+        if (!fs.existsSync(segmentsPath)) {
+          console.error(`Segments file not found: ${segmentsPath}`);
+          process.exit(1);
+        }
+
+        try {
+          const raw = JSON.parse(fs.readFileSync(segmentsPath, "utf-8"));
+          if (Array.isArray(raw)) {
+            segments = raw;
+          } else if (raw.segments && Array.isArray(raw.segments)) {
+            segments = raw.segments;
+            fileTitle = raw.title;
+            fileDescription = raw.description;
+          } else {
+            console.error("Segments file must be a JSON array or an object with a 'segments' array");
+            process.exit(1);
+          }
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          console.error(`Failed to parse segments file: ${message}`);
+          process.exit(1);
+        }
+      }
+
+      // CLI flags override file-level title/description
+      const title = opts.title ?? fileTitle;
+      const description = opts.description ?? fileDescription;
+
+      // Default output path
+      const outputPath = opts.output
+        ? path.resolve(process.cwd(), opts.output)
+        : undefined;
+      const finalOutput = outputPath ?? path.join(
+        loadConfig().paths.output,
+        `${(title ?? path.basename(videoPath, path.extname(videoPath))).replace(/[^a-zA-Z0-9]+/g, "-").toLowerCase()}.mp4`,
+      );
+
+      console.log(`\nProcessing: ${path.basename(videoPath)} (${segments.length} segment(s))\n`);
+
+      const result = await processVideo({
+        videoPath,
+        segments,
+        outputPath: finalOutput,
+        title,
+        description,
+        voiceId: opts.voice,
+        narration: opts.narration === false ? false : undefined,
+        subtitles: opts.subtitles === false ? false : undefined,
+        noCache: !opts.cache,
+        thumbnail: opts.thumbnail ? Number(opts.thumbnail) : undefined,
+      });
+
+      if (opts.json) {
+        process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+      }
+
+      if (!result.success) {
+        if (!opts.json) {
+          console.error(`\nFailed: ${result.error}\n`);
+        }
+        process.exit(1);
+      }
+
+      if (!opts.json) {
+        console.log();
+      }
+    },
+  );
+
+// ─── Process Batch ──────────────────────────────────────────────────────────
+
+program
+  .command("process-batch")
+  .description("Process multiple videos from a manifest file (shared config + warm TTS cache)")
+  .requiredOption("--manifest <path>", "Path to batch manifest JSON file")
+  .option("--no-narration", "Skip TTS narration for all videos")
+  .option("--no-subtitles", "Skip subtitle burn-in for all videos")
+  .option("--no-cache", "Force regenerate TTS audio")
+  .option("--json", "Output result as JSON to stdout (progress goes to stderr)")
+  .action(
+    async (opts: {
+      manifest: string;
+      narration: boolean;
+      subtitles: boolean;
+      cache: boolean;
+      json?: boolean;
+    }) => {
+      if (opts.json) {
+        const util = await import("node:util");
+        console.log = (...args: unknown[]) => {
+          process.stderr.write(util.format(...args) + "\n");
+        };
+      }
+
+      const manifestPath = path.resolve(process.cwd(), opts.manifest);
+      if (!fs.existsSync(manifestPath)) {
+        console.error(`Manifest file not found: ${manifestPath}`);
+        process.exit(1);
+      }
+
+      let manifest: BatchManifest;
+      try {
+        manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        console.error(`Failed to parse manifest file: ${message}`);
+        process.exit(1);
+      }
+
+      if (!manifest.videos || !Array.isArray(manifest.videos)) {
+        console.error("Manifest must have a 'videos' array");
+        process.exit(1);
+      }
+
+      // CLI flags override manifest-level defaults
+      if (opts.narration === false) manifest.narration = false;
+      if (opts.subtitles === false) manifest.subtitles = false;
+
+      console.log(`\nBatch processing ${manifest.videos.length} video(s)...\n`);
+
+      const result = await processBatch(manifest, {
+        noCache: !opts.cache,
+      });
+
+      if (opts.json) {
+        process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+      } else {
+        console.log(`\nBatch complete: ${result.succeeded}/${result.totalVideos} succeeded`);
+        if (result.failed > 0) {
+          for (const r of result.results) {
+            if (!r.result.success) {
+              console.error(`  Failed: ${r.video} — ${r.result.error}`);
+            }
+          }
+        }
       }
 
       if (!result.success) {

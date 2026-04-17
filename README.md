@@ -2,7 +2,13 @@
 
 Turn markdown scripts into production-quality demo videos with AI narration.
 
-Write your demo as a `.demo.md` file with narration text and browser actions. Demoreel generates spoken audio (ElevenLabs), records the browser (Playwright), burns in subtitles and chapter markers, and outputs a polished MP4.
+Three ways to make videos:
+
+1. **Demo scripts** — write a `.demo.md` file with narration + browser actions, demoreel records the browser and produces a polished MP4
+2. **E2E narration** — add narration to your existing Playwright tests, demoreel post-processes the recordings
+3. **Existing video** — bring any video file + segment metadata, demoreel adds TTS narration, subtitles, and chapters
+
+All three tracks share the same production pipeline: ElevenLabs TTS (content-addressed cache), ffmpeg assembly, ASS subtitles, and chapter metadata.
 
 ## Quick Start
 
@@ -113,6 +119,9 @@ demoreel record <script>       # Full pipeline → MP4
 demoreel list                  # Show all scripts with status
 demoreel clean                 # Clear .cache/
 
+# Process existing video
+demoreel process-video         # Add narration + subtitles + chapters to any video
+
 # E2E narrations
 demoreel narration build       # Build .timings.json from word counts
 demoreel narration check       # Check staleness (--update to fix hashes)
@@ -127,15 +136,16 @@ demoreel init                  # Initialize in current project
 | Flag | Commands | What it does |
 |------|----------|-------------|
 | `--base-url <url>` | validate, narrate, record | Override the target app URL at invocation time |
-| `--voice <id>` | narrate, record | Override ElevenLabs voice |
+| `--voice <id>` | narrate, record, process-video | Override ElevenLabs voice |
 | `--resolution <res>` | record | `1080p` (default) or `4k` |
-| `--output <path>` | record | Custom output file path |
-| `--no-narration` | record | Skip TTS — produce silent video |
-| `--no-subtitles` | record | Skip subtitle burn-in |
+| `--output <path>` | record, process-video | Custom output file path |
+| `--no-narration` | record, process-video | Skip TTS — produce silent video |
+| `--no-subtitles` | record, process-video | Skip subtitle burn-in |
 | `--browser-visible` | record | Show the browser during recording |
 | `--skip-validate` | record | Skip the validation step |
-| `--json` | record | Output `PipelineResult` JSON to stdout (progress goes to stderr) |
-| `--no-cache` | narrate, record | Force-regenerate all audio |
+| `--thumbnail <ms>` | record, process-video | Extract poster frame at timestamp (ms from start) → `.thumb.jpg` |
+| `--json` | record, process-video | Output result JSON to stdout (progress goes to stderr) |
+| `--no-cache` | narrate, record, process-video | Force-regenerate all audio |
 
 ## Configuration
 
@@ -275,6 +285,185 @@ Step 5 (`narration process`) takes the raw Playwright recordings and `.markers.j
 | `--no-cache` | Force-regenerate TTS audio |
 | `--spec <name>` | Process only recordings matching this spec |
 
+## Processing Existing Videos
+
+If you already have a recorded video (from any source — screen capture, CI artifact, test recording), demoreel can add AI narration, burned-in subtitles, and chapter markers to it.
+
+### CLI
+
+There are two ways to define segment boundaries:
+
+**Option A: Manual segments JSON** — you specify the timing yourself:
+
+```bash
+demoreel process-video \
+  --video recording.webm \
+  --segments segments.json \
+  --output demo.mp4
+```
+
+**Option B: Playwright JSON report** — timing auto-generated from test steps:
+
+```bash
+demoreel process-video \
+  --video recording.webm \
+  --playwright-report test-results.json \
+  --narration-file demo.narration.md \
+  --output demo.mp4
+```
+
+Option B is the recommended approach when your video comes from a Playwright test run. Run your tests with `--reporter=json` to produce the report, and demoreel extracts segment boundaries from `test.step()` calls automatically — no manual timing needed.
+
+### Manual Segments Format
+
+The `--segments` file is a JSON array describing what happens when in the video:
+
+```json
+[
+  {
+    "label": "Overview",
+    "narrationText": "The dashboard now shows real-time metrics across all services.",
+    "startMs": 0,
+    "endMs": 5000
+  },
+  {
+    "label": "Filtering",
+    "narrationText": "Users can filter by date range and team to focus on what matters.",
+    "startMs": 5200,
+    "endMs": 12000
+  }
+]
+```
+
+The segments file also supports an object format with metadata:
+
+```json
+{
+  "title": "Dashboard Metrics Panel",
+  "description": "Shows the new real-time metrics panel",
+  "segments": [
+    { "label": "Overview", "narrationText": "...", "startMs": 0, "endMs": 5000 }
+  ]
+}
+```
+
+Timestamps are **video-relative** — `0` means the start of the video file.
+
+### Playwright Report Auto-Segmentation
+
+When using `--playwright-report`, demoreel parses the Playwright JSON reporter output and:
+
+1. Extracts top-level `test.step()` calls (filters out Before/After Hooks)
+2. Computes video-relative timing from each step's `startTime` and `duration`
+3. Matches step titles to narration text (if `--narration-file` provided)
+
+The narration file can be either a `.narration.md` file (where `## Heading` labels match step titles) or a JSON object mapping step titles to narration text:
+
+```json
+{
+  "Navigate to dashboard": "Let's open the dashboard and see what's available.",
+  "Verify metrics": "The metrics section shows real-time KPIs."
+}
+```
+
+Steps without matching narration still produce chapter markers and section titles — just no spoken audio.
+
+If the report contains multiple tests, use `--test-title` to select one. For best results, structure your Playwright tests with named `test.step()` calls:
+
+```typescript
+test("Dashboard overview", async ({ page }) => {
+  await test.step("Navigate to dashboard", async () => {
+    await page.goto("/dashboard");
+    await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+  });
+
+  await test.step("Verify metrics", async () => {
+    await expect(page.getByTestId("metrics-panel")).toBeVisible();
+  });
+});
+```
+
+### `process-video` Options
+
+| Flag | What it does |
+|------|-------------|
+| `--video <path>` | Path to the input video file (required) |
+| `--segments <path>` | Path to segments JSON file (mutually exclusive with `--playwright-report`) |
+| `--playwright-report <path>` | Path to Playwright JSON reporter output (auto-generates segment timing) |
+| `--test-title <title>` | Select a specific test when report has multiple tests |
+| `--narration-file <path>` | Path to `.narration.md` or JSON narration map (used with `--playwright-report`) |
+| `--output <path>` | Output MP4 path (defaults to output dir) |
+| `--title <text>` | Video title for chapters/metadata |
+| `--description <text>` | Video description |
+| `--voice <id>` | Override ElevenLabs voice |
+| `--no-narration` | Skip TTS — chapters and subtitles only |
+| `--no-subtitles` | Skip subtitle burn-in |
+| `--no-cache` | Force-regenerate TTS audio |
+| `--thumbnail <ms>` | Extract poster frame at timestamp (ms from start) → `.thumb.jpg` |
+| `--json` | Output result as JSON to stdout |
+
+Either `--segments` or `--playwright-report` must be provided (not both).
+
+### Programmatic API
+
+```typescript
+import { processVideo, segmentsFromPlaywrightReport } from "demoreel";
+
+// Option A: Manual segments
+const result = await processVideo({
+  videoPath: "/path/to/test-recording.webm",
+  title: "Dashboard metrics panel",
+  description: "Shows the new real-time metrics panel",
+  segments: [
+    { label: "Overview",  narrationText: "The dashboard now shows real-time metrics...",  startMs: 0,     endMs: 5000  },
+    { label: "Filtering", narrationText: "Users can filter by date range and team...",     startMs: 5200,  endMs: 12000 },
+  ],
+  outputPath: "/artifacts/dashboard-metrics.mp4",
+});
+
+// Option B: Auto-segment from Playwright report
+const segments = segmentsFromPlaywrightReport({
+  reportPath: "/path/to/test-results.json",
+  narration: "/path/to/demo.narration.md",
+});
+
+const result2 = await processVideo({
+  videoPath: "/path/to/test-recording.webm",
+  segments,
+  outputPath: "/artifacts/dashboard-metrics.mp4",
+});
+
+if (result.success) {
+  console.log("Video:", result.output!.videoPath);
+  console.log("Duration:", result.output!.videoDurationMs, "ms");
+  console.log("Chapters:", result.output!.chaptersPath);
+} else {
+  console.error("Failed:", result.error);
+}
+```
+
+The function never throws — errors are captured in the `ProcessVideoResult`:
+
+```json
+{
+  "success": true,
+  "startedAt": "2026-04-17T10:00:00.000Z",
+  "completedAt": "2026-04-17T10:00:45.000Z",
+  "totalDurationMs": 45000,
+  "output": {
+    "videoPath": "/artifacts/dashboard-metrics.mp4",
+    "videoDurationMs": 12000,
+    "chaptersPath": "/artifacts/dashboard-metrics.chapters.txt"
+  },
+  "audio": {
+    "totalSegments": 2,
+    "totalDurationMs": 9500
+  }
+}
+```
+
+Segments with empty `narrationText` still produce chapter markers and section title overlays — just no spoken audio for that segment.
+
 ## How the Pipeline Works
 
 ```
@@ -300,7 +489,7 @@ Step 5 (`narration process`) takes the raw Playwright recordings and `.markers.j
                              • Generate YouTube chapter description
 ```
 
-Output: `demos/output/<name>.mp4` + `<name>.chapters.txt` + `<name>.result.json`
+Output: `demos/output/<name>.mp4` + `<name>.chapters.txt` + `<name>.result.json` + `<name>.thumb.jpg` (when `--thumbnail` is used)
 
 ### Structured Results
 
@@ -403,6 +592,40 @@ demoreel record my-demo --voice <elevenlabs-voice-id>
 ELEVENLABS_VOICE_ID=<your-preferred-voice>
 ```
 
+## Multi-Language Narration
+
+Demoreel works in any language. The default TTS model (`eleven_multilingual_v2`) supports 29 languages and detects the language automatically from your text — just write your narration in the language you want:
+
+```markdown
+## Introduksjon
+
+> Velkommen! Her er en rask gjennomgang av dashboardet.
+
+- Navigate to /
+- Wait for page to fully load
+- Pause 1 second
+
+## Oversikt
+
+> Toppfeltet viser nøkkeltallene dine i sanntid.
+
+- Highlight the metrics area `[data-testid="metrics-panel"]`
+- Pause 2 seconds
+```
+
+Action lines (`Navigate to`, `Click`, etc.) stay in English — they're commands, not narration. Everything the viewer sees and hears (voice, subtitles, section titles) follows whatever language you write in.
+
+The only extra step is picking a voice that suits the language. The default (Rachel) is English-native, so you'll want to swap it for a voice from the [ElevenLabs Voice Library](https://elevenlabs.io/voice-library):
+
+```bash
+demoreel record my-demo --voice <voice-id>
+
+# Or set a default in .env
+ELEVENLABS_VOICE_ID=<voice-id>
+```
+
+This works the same way across all three tracks — demo scripts, E2E narration files, and `process-video` segments.
+
 ## Base URL Override
 
 By default, the target URL comes from `demoreel.config.ts`, `BASE_URL` env var, or the script's `url`/`app` frontmatter. You can override it at invocation time with `--base-url`:
@@ -460,10 +683,10 @@ Flags:
 Demoreel can also be used as a library:
 
 ```typescript
-import { parseMarkdown, runPipeline, processRecordings } from "demoreel";
+import { parseMarkdown, runPipeline, processVideo, processRecordings } from "demoreel";
 import { pace, markVideoStart, flushMarkers, buildTimings } from "demoreel/playwright";
 
-// Demo script pipeline — returns PipelineResult (never throws)
+// Track 1: Demo script pipeline — returns PipelineResult (never throws)
 const result = await runPipeline("my-demo", { resolution: "1080p" });
 if (result.success) {
   console.log("Output:", result.output!.videoPath);
@@ -471,9 +694,19 @@ if (result.success) {
   console.error(`Failed at ${result.failedStep}: ${result.error}`);
 }
 
-// E2E post-processing — after DEMO_RECORD=1 test run
+// Track 2: E2E post-processing — after DEMO_RECORD=1 test run
 const e2eResult = await processRecordings({ spec: "dashboard" });
 console.log(`Processed ${e2eResult.processed.length} recordings`);
+
+// Track 3: Process existing video — add narration to any video file
+const videoResult = await processVideo({
+  videoPath: "recording.webm",
+  segments: [
+    { label: "Intro", narrationText: "Welcome to the demo.", startMs: 0, endMs: 3000 },
+  ],
+  outputPath: "output.mp4",
+});
+console.log(videoResult.success ? videoResult.output!.videoPath : videoResult.error);
 ```
 
 ## Contributing

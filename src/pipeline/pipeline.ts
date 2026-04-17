@@ -18,6 +18,7 @@ export interface PipelineOptions {
   skipValidate?: boolean;
   narration?: boolean;
   subtitles?: boolean;
+  thumbnail?: number;
 }
 
 export async function runPipeline(
@@ -170,6 +171,7 @@ export async function runPipeline(
       outputFile,
       config,
       script,
+      { thumbnail: options.thumbnail },
     );
     steps.push({ step: "merge", status: "passed", durationMs: Date.now() - stepStart });
     console.log(`[4/4] Done\n\nOutput: ${mergeResult.outputPath}\n`);
@@ -183,6 +185,7 @@ export async function runPipeline(
         videoDurationMs: mergeResult.durationMs,
         chaptersPath,
         resultPath,
+        thumbnailPath: mergeResult.thumbnailPath,
       },
       audio: {
         totalSegments: audioSegments.length,

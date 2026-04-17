@@ -21,7 +21,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 `;
 
 /** Format milliseconds as ASS timestamp: H:MM:SS.cc (centiseconds) */
-function assTime(ms: number): string {
+export function assTime(ms: number): string {
   const totalCs = Math.round(ms / 10);
   const cs = totalCs % 100;
   const totalSecs = Math.floor(totalCs / 100);
@@ -33,7 +33,7 @@ function assTime(ms: number): string {
 }
 
 /** Escape text for ASS format (newlines, braces) */
-function assEscape(text: string): string {
+export function assEscape(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/\{/g, "\\{").replace(/\}/g, "\\}");
 }
 
@@ -41,7 +41,7 @@ function assEscape(text: string): string {
  * Split narration into display chunks for subtitles.
  * Splits on sentence boundaries (. ! ?) and limits line length.
  */
-function splitNarration(text: string): string[] {
+export function splitNarration(text: string): string[] {
   const sentences = text.split(/(?<=[.!?])\s+/).filter(Boolean);
 
   const chunks: string[] = [];

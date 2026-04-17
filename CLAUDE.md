@@ -10,20 +10,23 @@ Published as `demoreel` on npm. MIT license. Repo: `anders-vedal/demoreel`.
 ```
 demoreel/
 ├── src/
-│   ├── cli.ts              # Commander CLI — 12 commands (init, create, validate, narrate, record, list, clean, narration build/check/process). --base-url flag on validate/narrate/record.
+│   ├── cli.ts              # Commander CLI — 14 commands (init, create, validate, narrate, record, process-video, process-batch, list, clean, narration build/check/process). --base-url flag on validate/narrate/record.
 │   ├── config.ts           # Config loading: CLI flags > demoreel.config.ts > .env > defaults. Walks up from cwd() to find project root.
 │   ├── init.ts             # `demoreel init` — scaffolds dirs, config, gitignore, Claude skills in consuming projects
 │   ├── scaffold.ts         # `demoreel create` — generates .demo.md + .hooks.ts templates
-│   ├── types.ts            # All TypeScript interfaces (Script, Segment, ActionStep, DemoConfig, PipelineResult, etc.)
+│   ├── types.ts            # All TypeScript interfaces (Script, Segment, ActionStep, DemoConfig, PipelineResult, ProcessVideoOptions/Result, etc.)
 │   ├── index.ts            # Public API re-exports for programmatic use
 │   │
 │   ├── parser/
 │   │   ├── markdown.ts     # parseMarkdown() — .demo.md → Script object (gray-matter frontmatter + section parsing)
 │   │   └── actions.ts      # parseAction() — regex DSL for 11 action types (navigate, click, hover, highlight, type, scroll, wait_selector, wait_load, pause, screenshot, run_hook)
 │   │
-│   ├── pipeline/           # The 4-step video production pipeline
+│   ├── pipeline/           # The 4-step video production pipeline + process-video third track
 │   │   ├── pipeline.ts     # runPipeline() — orchestrates validate → narrate → record → merge, writes .result.json
-│   │   ├── tts.ts          # Shared TTS core: generateTtsSegments() with content-addressed cache (used by both demo + E2E tracks)
+│   │   ├── process-video.ts # processVideo() — third track: existing video + segments → narrate → merge (no Playwright)
+│   │   ├── playwright-report.ts # segmentsFromPlaywrightReport() — parses Playwright JSON reporter output → VideoSegmentInput[] (auto-generates segment timing from test steps)
+│   │   ├── process-batch.ts # processBatch() — batch mode: manifest → single TTS pass → per-video merge
+│   │   ├── tts.ts          # Shared TTS core: generateTtsSegments() with content-addressed cache (used by all 3 tracks)
 │   │   ├── validate.ts     # Step 1: headless Playwright dry-run, reports pass/fail per segment
 │   │   ├── narrate.ts      # Step 2: thin wrapper over tts.ts — maps Script segments → TTS inputs
 │   │   ├── record.ts       # Step 3: two-phase Playwright recording (setup context → storageState → recording context)
@@ -105,13 +108,78 @@ npm pack --dry-run       # Preview what npm publish would include
                              3. Burn subtitles into video stream (if enabled)
                              4. Adelay each audio track to its timestamp, amix all (if audio exists)
                              5. Embed chapter metadata into MP4 container
-                           Output: polished .mp4 + YouTube .chapters.txt
+                             6. Extract poster-frame thumbnail (when --thumbnail <ms> is set)
+                           Output: polished .mp4 + YouTube .chapters.txt + optional .thumb.jpg
 
 runPipeline() returns a PipelineResult (not MergeResult) and writes a .result.json alongside the
 output MP4. The result captures success/failure, per-step status and timing, error details (including
 which step failed and why), output paths, and audio stats. Written on both success and failure so
 CI/automation can always read a structured outcome. The CLI exits with code 1 on failure.
 ```
+
+### Three Tracks
+
+Demoreel has three distinct entry paths that all converge on the same narrate→merge backend:
+
+```
+Track 1 — Demo Scripts (runPipeline / `demoreel record`)
+  .demo.md → parseMarkdown → validate → narrate → record → merge → MP4
+
+Track 2 — E2E Post-Processing (processRecordings / `demoreel narration process`)
+  Playwright tests + .narration.md → markers + TTS → merge → MP4
+
+Track 3 — Existing Video (processVideo / `demoreel process-video`)
+  Pre-recorded video + segments JSON → TTS → merge → MP4
+  OR: Pre-recorded video + Playwright JSON report → auto-segment → TTS → merge → MP4
+```
+
+Track 3 (`processVideo()`) bypasses both the markdown parser and Playwright entirely. The caller
+provides a video file + segment metadata (label, narrationText, startMs, endMs) and demoreel
+feeds them into `generateTtsSegments()` → `merge()`. It builds a synthetic `Script` object for
+subtitles/chapters and passes `recordingStartMs = 0` since timestamps are already video-relative.
+
+Segments can be provided manually via `--segments` JSON, or auto-generated from a Playwright JSON
+reporter output via `--playwright-report`. The latter parses `test.step()` timing from the report
+and matches step titles to narration text (from `.narration.md` or a JSON label→text map). This
+eliminates manual timing estimation — `segmentsFromPlaywrightReport()` in `playwright-report.ts`
+handles the conversion.
+
+Key design: all three tracks share `tts.ts` (content-addressed cache), `merge.ts` (ffmpeg),
+`subtitles.ts`, and `chapters.ts` — zero duplication of the production pipeline.
+
+### Batch Processing
+
+`processBatch()` / `demoreel process-batch` processes multiple videos in a single invocation.
+It wraps Track 3 with three optimizations: config loaded once, a single `generateTtsSegments()`
+call across all videos (warm cache + cross-video dedup), and per-video merge in sequence.
+
+Manifest format (`batch.json`):
+```json
+{
+  "voice": "optional-voice-id",
+  "narration": true,
+  "subtitles": true,
+  "videos": [
+    {
+      "video": "recordings/test-login.webm",
+      "segments": "recordings/test-login.segments.json",
+      "output": "output/test-login.mp4",
+      "title": "Login Flow"
+    }
+  ]
+}
+```
+
+Batch-level `voice`/`narration`/`subtitles` are defaults inherited by all entries. Segments files
+use the same format as `process-video` (bare array or `{title?, description?, segments: []}`).
+
+**Fail-forward**: if one video's segments file is missing or its merge fails, the batch continues
+processing remaining videos. `ProcessBatchResult.success` is `true` only when all videos succeed.
+Per-video errors are captured in `results[]`.
+
+**TTS deduplication**: all segment text from all videos is collected with compound IDs
+(`videoIndex:label`) and passed to one `generateTtsSegments()` call. Identical narration text
+across different videos results in a single API call — the content-addressed cache handles the rest.
 
 ### Two-Context Recording Pattern
 
@@ -139,7 +207,7 @@ Content-addressed by `sha256(narrationText + voiceId + modelId)`:
 
 Two subpath exports in package.json:
 
-- `"."` (main) — full API: `parseMarkdown`, `runPipeline`, `validate`, `narrate`, `generateTtsSegments`, `record`, `merge`, `processRecordings`, `defineConfig`, types
+- `"."` (main) — full API: `parseMarkdown`, `runPipeline`, `validate`, `narrate`, `generateTtsSegments`, `record`, `merge`, `processVideo`, `processBatch`, `processRecordings`, `defineConfig`, types
 - `"./playwright"` — lightweight E2E test-time helpers: `pace()`, `markVideoStart()`, `flushMarkers()`, `buildTimings()`, `checkNarrations()`, `demoreelRecordConfig()`, `parseNarrationFile()`
 
 The `./playwright` export has `@playwright/test` as an optional peer dependency. Projects
@@ -152,6 +220,7 @@ elevenlabs) are only pulled in by `processRecordings` from the main `"."` export
 - **Markdown as single source of truth**: Everything (narration, actions, chapter structure) lives in one `.demo.md` file. Nothing goes out of sync.
 - **ElevenLabs only**: No TTS provider abstraction. Simpler code, best quality. Can add providers later without breaking the API.
 - **Narration is optional**: No API key → narration auto-disables, producing silent videos. `--no-narration` and `--no-subtitles` flags give explicit control. Recording falls back to action-count-based timing when no audio is available.
+- **Thumbnail extraction**: `--thumbnail <ms>` extracts a single poster frame from the output MP4 at the given millisecond offset using ffmpeg (`-ss` seeking, `-vframes 1`). Output is `{name}.thumb.jpg` alongside the video. Available on both `record` and `process-video` commands. Useful for GitHub PR previews and dashboard thumbnails where `<img>` renders better than `<video>`.
 - **Playwright as a library, not a test runner**: Demoreel uses Playwright for browser automation but never touches `playwright.config.ts` or test suites. No conflict with existing E2E setups.
 - **Config file + .env**: Structural config (paths, URLs) in typed `demoreel.config.ts`. Secrets (API keys) in `.env`. Both are optional — env vars alone work fine.
 - **Skills ship with the package**: Claude Code skills in `skills/` are installed by `demoreel init` into `.claude/commands/`. They're generic — no project-specific references.
@@ -170,6 +239,12 @@ npm run dev -- record example --browser-visible
 
 # Without narration (no API key needed):
 npm run dev -- record example --no-narration --browser-visible
+```
+
+To test batch processing:
+```bash
+# Create a manifest, then:
+npm run dev -- process-batch --manifest batch.json --no-narration --json
 ```
 
 To test just parsing/config (no external deps):

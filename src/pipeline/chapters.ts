@@ -4,7 +4,7 @@ import type { Script, SegmentTiming } from "../types.js";
 /**
  * Format milliseconds as YouTube chapter timestamp: M:SS or H:MM:SS
  */
-function youtubeTime(ms: number): string {
+export function youtubeTime(ms: number): string {
   const totalSecs = Math.floor(ms / 1000);
   const s = totalSecs % 60;
   const totalMins = Math.floor(totalSecs / 60);

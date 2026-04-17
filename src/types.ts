@@ -97,6 +97,7 @@ export interface RecordingResult {
 export interface MergeResult {
   outputPath: string;
   durationMs: number;
+  thumbnailPath?: string;
 }
 
 export interface StepResult {
@@ -121,6 +122,7 @@ export interface PipelineResult {
     videoDurationMs: number;
     chaptersPath: string;
     resultPath: string;
+    thumbnailPath?: string;
   };
   audio?: {
     totalSegments: number;
@@ -155,6 +157,93 @@ export interface DemoConfig {
     audioCache: string;
     videoCache: string;
     output: string;
+  };
+}
+
+// ─── processVideo() types ───────────────────────────────────────────────────
+
+export interface VideoSegmentInput {
+  label: string;
+  narrationText: string;
+  /** Video-relative start time in milliseconds */
+  startMs: number;
+  /** Video-relative end time in milliseconds */
+  endMs: number;
+}
+
+export interface ProcessVideoOptions {
+  videoPath: string;
+  segments: VideoSegmentInput[];
+  outputPath: string;
+  title?: string;
+  description?: string;
+  /** Override ElevenLabs voice */
+  voiceId?: string;
+  /** Enable/disable TTS narration. Defaults to config (auto-detected from API key). */
+  narration?: boolean;
+  /** Enable/disable subtitle burn-in. Defaults to true. */
+  subtitles?: boolean;
+  /** Force regenerate TTS audio (bypass cache) */
+  noCache?: boolean;
+  /** Extract poster frame at this timestamp (ms from video start) */
+  thumbnail?: number;
+}
+
+export interface ProcessVideoResult {
+  success: boolean;
+  startedAt: string;
+  completedAt: string;
+  totalDurationMs: number;
+  error?: string;
+  output?: {
+    videoPath: string;
+    videoDurationMs: number;
+    chaptersPath: string;
+    thumbnailPath?: string;
+  };
+  audio?: {
+    totalSegments: number;
+    totalDurationMs: number;
+  };
+}
+
+// ─── processBatch() types ─────────────────────────────────────────────────
+
+export interface BatchVideoEntry {
+  video: string;
+  segments: string;
+  output?: string;
+  title?: string;
+  description?: string;
+}
+
+export interface BatchManifest {
+  voice?: string;
+  narration?: boolean;
+  subtitles?: boolean;
+  videos: BatchVideoEntry[];
+}
+
+export interface BatchVideoResult {
+  video: string;
+  result: ProcessVideoResult;
+}
+
+export interface ProcessBatchResult {
+  success: boolean;
+  startedAt: string;
+  completedAt: string;
+  totalDurationMs: number;
+  totalVideos: number;
+  succeeded: number;
+  failed: number;
+  error?: string;
+  results: BatchVideoResult[];
+  audio?: {
+    totalSegments: number;
+    totalApiCalls: number;
+    totalCacheHits: number;
+    totalDurationMs: number;
   };
 }
 

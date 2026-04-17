@@ -20,6 +20,13 @@ export type {
   DataMode,
   DemoConfig,
   DemoreelUserConfig,
+  VideoSegmentInput,
+  ProcessVideoOptions,
+  ProcessVideoResult,
+  BatchManifest,
+  BatchVideoEntry,
+  BatchVideoResult,
+  ProcessBatchResult,
 } from "./types.js";
 
 // Config
@@ -40,6 +47,14 @@ export { record } from "./pipeline/record.js";
 export { merge } from "./pipeline/merge.js";
 export { generateSubtitles } from "./pipeline/subtitles.js";
 export { buildChapters, generateFfmetadata, generateYouTubeChapters } from "./pipeline/chapters.js";
+
+// Process existing video
+export { processVideo } from "./pipeline/process-video.js";
+export { segmentsFromPlaywrightReport } from "./pipeline/playwright-report.js";
+export type { PlaywrightReportOptions } from "./pipeline/playwright-report.js";
+
+// Batch processing
+export { processBatch } from "./pipeline/process-batch.js";
 
 // E2E post-processing
 export { processRecordings } from "./e2e/process.js";
