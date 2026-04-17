@@ -19,6 +19,39 @@ function checkFfmpeg(ffmpegPath: string): void {
 
 const PAUSE_BEFORE_MS = 500;
 
+function extractThumbnail(
+  videoPath: string,
+  timestampMs: number | undefined,
+  ffmpegPath: string,
+): string | undefined {
+  if (timestampMs == null) return undefined;
+  const out = videoPath.replace(/\.mp4$/i, ".thumb.jpg");
+  const seconds = (timestampMs / 1000).toFixed(3);
+  execSync(
+    `"${ffmpegPath}" -ss ${seconds} -i "${videoPath}" -vframes 1 -q:v 2 -y "${out}"`,
+    { stdio: "pipe" },
+  );
+  return out;
+}
+
+/**
+ * Probe the actual duration of a video file using ffprobe.
+ * Returns duration in milliseconds, or 0 if probing fails.
+ */
+function probeVideoDurationMs(videoPath: string, ffmpegPath: string): number {
+  const ffprobePath = ffmpegPath.replace(/ffmpeg(\.exe)?$/i, "ffprobe$1");
+  try {
+    const output = execSync(
+      `"${ffprobePath}" -v error -show_entries format=duration -of csv=p=0 "${videoPath}"`,
+      { stdio: "pipe", encoding: "utf-8" },
+    );
+    const seconds = parseFloat(output.trim());
+    return Number.isFinite(seconds) ? Math.round(seconds * 1000) : 0;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * Merge video + audio with burned-in subtitles and embedded chapters.
  *
@@ -34,6 +67,7 @@ export async function merge(
   outputPath: string,
   config: DemoConfig,
   script: Script,
+  options?: { thumbnail?: number },
 ): Promise<MergeResult> {
   checkFfmpeg(config.ffmpegPath);
   ffmpeg.setFfmpegPath(config.ffmpegPath);
@@ -71,7 +105,14 @@ export async function merge(
           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y",
         ])
         .output(outputPath)
-        .on("end", () => resolve({ outputPath, durationMs: 0 }))
+        .on("end", () => {
+          const thumbnailPath = extractThumbnail(outputPath, options?.thumbnail, config.ffmpegPath);
+          resolve({
+            outputPath,
+            durationMs: probeVideoDurationMs(outputPath, config.ffmpegPath),
+            thumbnailPath,
+          });
+        })
         .on("error", reject)
         .run();
     });
@@ -103,7 +144,14 @@ export async function merge(
           "-c:v", "libx264", "-pix_fmt", "yuv420p", "-y",
         ])
         .output(outputPath)
-        .on("end", () => resolve({ outputPath, durationMs: 0 }))
+        .on("end", () => {
+          const thumbnailPath = extractThumbnail(outputPath, options?.thumbnail, config.ffmpegPath);
+          resolve({
+            outputPath,
+            durationMs: probeVideoDurationMs(outputPath, config.ffmpegPath),
+            thumbnailPath,
+          });
+        })
         .on("error", reject)
         .run();
     });
@@ -146,8 +194,12 @@ export async function merge(
       ])
       .output(outputPath)
       .on("end", () => {
-        const totalMs = audioSegments.reduce((sum, s) => sum + s.durationMs, 0);
-        resolve({ outputPath, durationMs: totalMs });
+        const thumbnailPath = extractThumbnail(outputPath, options?.thumbnail, config.ffmpegPath);
+        resolve({
+          outputPath,
+          durationMs: probeVideoDurationMs(outputPath, config.ffmpegPath),
+          thumbnailPath,
+        });
       })
       .on("error", (err: Error) => reject(err))
       .run();

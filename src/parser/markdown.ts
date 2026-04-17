@@ -4,14 +4,14 @@ import matter from "gray-matter";
 import type { Script, ScriptMeta, Segment } from "../types.js";
 import { parseAction, ParseError } from "./actions.js";
 
-function toKebabCase(text: string): string {
+export function toKebabCase(text: string): string {
   return text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 }
 
-function validateMeta(data: Record<string, unknown>): ScriptMeta {
+export function validateMeta(data: Record<string, unknown>): ScriptMeta {
   if (!data.name || typeof data.name !== "string") {
     throw new ParseError("Missing required frontmatter field: name", "", undefined);
   }
@@ -27,7 +27,7 @@ function validateMeta(data: Record<string, unknown>): ScriptMeta {
   };
 }
 
-function parseSegments(content: string): Segment[] {
+export function parseSegments(content: string): Segment[] {
   const segments: Segment[] = [];
   const parts = content.split(/^## /m);
 
